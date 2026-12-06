@@ -10,3 +10,7 @@ ultralytics==8.4.220
 opencv-python==4.13.0.92
 numpy==2.2.6
 SQLAlchemy==2.0.58
+Jinja2==3.1.6
+python-multipart==0.0.34
+python-dotenv==1.2.4
+tzdata==2026.6

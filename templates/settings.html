@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block scripts %}<script type="module" src="/static/js/settings.js"></script>{% endblock %}
+{% block content %}
+<form id="settings-form">
+  <div class="settings-grid">
+    <section class="card">
+      <h2>Tespit ve doğrulama</h2>
+      <div class="field-grid">
+        <label>Güven eşiği<input name="confidence" type="number" min="0.10" max="0.95" step="0.01" required></label>
+        <label>Ardışık kare sayısı<input name="required_frames" type="number" min="1" max="10" required></label>
+        <label>Cooldown (saniye)<input name="cooldown_seconds" type="number" min="5" max="300" step="any" required></label>
+        <label>Hedef kare/saniye<input name="capture_fps" type="number" min="1" max="5" step="any" required></label>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Olay saklama</h2>
+      <div class="field-grid">
+        <label>Saklama süresi (gün)<input name="retention_days" type="number" min="1" max="30" required></label>
+        <label>Maksimum olay<input name="max_events" type="number" min="20" max="1000" required></label>
+      </div>
+    </section>
+  </div>
+  <section class="card environment">
+    <h2>Çalışma ortamı</h2>
+    <dl class="service-list">
+      <div><dt>AI ayarı</dt><dd id="ai-enabled">—</dd></div>
+      <div><dt>İşlem aygıtı seçimi</dt><dd id="ai-device">—</dd></div>
+      <div><dt>Kamera kaynağı</dt><dd id="camera-source">—</dd></div>
+    </dl>
+  </section>
+  <div class="zone-toolbar">
+    <button id="save-settings" class="primary" type="submit" disabled>Ayarları kaydet</button>
+    <p id="settings-note" class="feedback" role="status">Ayarlar yükleniyor…</p>
+  </div>
+</form>
+{% endblock %}

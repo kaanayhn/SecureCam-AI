@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block scripts %}<script type="module" src="/static/js/dashboard.js"></script>{% endblock %}
+{% block content %}
+<p id="connection-note" class="notice" role="status">Cihaz durumu sorgulanıyor…</p>
+<section class="metrics" aria-label="Cihaz durumu">
+  <article class="card metric"><span>ESP32 bağlantısı</span><strong id="connection">—</strong></article>
+  <article class="card metric"><span>Çalışma modu</span><strong id="mode">—</strong></article>
+  <article class="card metric"><span>Sistem</span><strong id="armed">—</strong></article>
+  <article class="card metric"><span>Alarm</span><strong id="alarm">—</strong></article>
+</section>
+<div class="dashboard-grid">
+  <section class="card camera-card" aria-labelledby="camera-title">
+    <div class="section-head">
+      <div><h2 id="camera-title">Kamera fotoğrafı</h2><p id="snapshot-time" class="muted">Henüz fotoğraf çekilmedi</p></div>
+      <button id="take-photo" type="button" class="primary">Fotoğraf çek</button>
+    </div>
+    <div class="camera-preview">
+      <p id="snapshot-empty" class="muted">Tek kare almak için Fotoğraf çek’e basın.</p>
+      <img id="snapshot" alt="ESP32 kamerasından son çekilen fotoğraf" hidden>
+    </div>
+    <p id="snapshot-note" class="feedback" role="status"></p>
+  </section>
+  <div class="dashboard-aside">
+    <section class="card controls" aria-labelledby="controls-title">
+      <h2 id="controls-title">Cihaz kontrolü</h2>
+      <button type="button" class="primary" data-action="ARM" disabled>Sistemi kur</button>
+      <button type="button" class="secondary danger" data-action="DISARM" disabled>Devre dışı bırak</button>
+      <button type="button" class="secondary" data-action="SILENCE" disabled>Alarmı sustur</button>
+      <p id="control-note" class="feedback" role="status"></p>
+    </section>
+    <section class="card" aria-labelledby="health-title">
+      <h2 id="health-title">Servis durumu</h2>
+      <dl class="service-list">
+        <div><dt>Kamera</dt><dd id="camera">—</dd></div>
+        <div><dt>AI servisi</dt><dd id="ai">—</dd></div>
+        <div><dt>Telegram</dt><dd id="telegram">—</dd></div>
+      </dl>
+    </section>
+  </div>
+</div>
+{% endblock %}

@@ -1,6 +1,6 @@
 # SecureCam AI
 
-ESP32-S3 ve yapay zekâ destekli güvenlik kamerası prototipi. Yerel ESP32 simülatörü, PC cihaz istemcisi ve YOLO11n tabanlı güvenlik bölgesi analizi içerir. Simülatör, donanım gerektirmeyen sentetik bir JPEG ve PIR olayları üretir.
+ESP32-S3 ve yapay zekâ destekli güvenlik kamerası prototipi. Yerel kontrol paneli ESP32 cihaz durumunu, tekil fotoğrafları, olay arşivini, polygon bölgesini ve AI ayarlarını yönetir. Simülatör, donanım gerektirmeyen sentetik JPEG ve PIR olayları üretir.
 
 - [Teknik geliştirme rehberi](docs/SecureCam_AI_Gelistirme_Plani.md)
 - [İlerleme ve test sonuçları](docs/PROGRESS.md)
@@ -42,6 +42,42 @@ Seçtiğiniz PyTorch kurulumunun ardından Ultralytics, OpenCV, NumPy ve mevcut 
 Kurulum kaynakları [resmi PyTorch paket eşleştirmeleri](https://pytorch.org/get-started/previous-versions/) ve [NVIDIA CUDA 12.8 sürücü gereksinimleridir](https://docs.nvidia.com/cuda/archive/12.8.0/cuda-toolkit-release-notes/index.html).
 
 VS Code, yorumlayıcı seçimi istediğinde `.venv\Scripts\python.exe` dosyasını seçin. `.env.example` ortam değişkenleri için referanstır. Bu aşamada süreçler değişkenleri PowerShell ortamından okur.
+
+## Web panelini açma
+
+Proje kökünde tek yönetici için web kimlik bilgileri oluşturun. Betik parolayı iki kez gizli ister, scrypt hash ve rastgele oturum sırrı üretir. `--write-env` çıktıları Git dışında tutulan kök `.env` dosyasına ekler. Kullanılan diğer değerler korunur. Dolu web kimlik bilgileri varsa betik dosyayı değiştirmeden çıkar. [OWASP parola saklama rehberi](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.create_web_credentials --username panel-yoneticisi --write-env
+.\scripts\start.ps1 -Demo -OpenBrowser
+```
+
+Panel adresi **http://127.0.0.1:8000**. Demo, `127.0.0.1:8001` üzerinde simülatör, deterministik test tespiti ve fake Telegram kullanır. Demo SQLite ve fotoğrafları her çalıştırma için `storage/web-demo/` içinde ayrı bir dizindedir. İlk olay için giriş yapıp **Sistemi kur** düğmesine basın. Simülatörden çalışan AI kareleri geldikçe arşivde bir demo olayı oluşur.
+
+Durdurmak için başlatma terminalinde `Ctrl+C` kullanın veya ikinci PowerShell terminalinde şu komutu çalıştırın.
+
+```powershell
+.\scripts\stop.ps1
+```
+
+Durdurma isteği yalnızca başlatıcının o çalıştırma için oluşturduğu kimliğe gönderilir. Başlatıcı kendi Uvicorn servislerini kapatır. Port çakışmasında başlatıcı hata verir ve portu kullanan diğer sürece dokunmaz. PowerShell betiği çalıştırma politikanız tarafından engelleniyorsa Python giriş noktaları aynı işlemleri yapar.
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.web_runner --demo --open-browser
+.\.venv\Scripts\python.exe -m scripts.web_runner --stop
+```
+
+Gerçek cihazla çalışmak için `.env` içinde `DEVICE_BASE_URL` ve `DEVICE_API_KEY` değerlerini ayarlayıp `.\scripts\start.ps1 -OpenBrowser` çalıştırın. `AI_ENABLED=true` ve `CAMERA_SOURCE=esp32` yalnızca gerçek AI döngüsünü çalıştırmak istediğinizde gerekir. Başlatıcı `.env` dosyasını okur ve önceden belirlenmiş işlem ortam değişkenlerine öncelik verir. Bu aşamada gerçek ESP32, buzzer ve Telegram teslimatı fiziksel doğrulama bekliyor.
+
+### Panelde kullanılabilen işlemler
+
+- **Genel bakış** cihazın güncel bağlantı, mod, ARM, alarm, kamera, AI ve Telegram yapılandırma durumunu gösterir. Fotoğraf düğmesi bir JPEG alır. Cihaz çevrimdışı olduğunda eski durumlar temizlenir ve ekranda duran önceki fotoğraf işaretlenir.
+- **Cihaz kontrolü** Sistemi kur, Devre dışı bırak ve Alarmı sustur işlemlerini sunar. Panel komut sonucunu cihazdan okur. Zaman aşımında sonuç belirsiz olarak gösterilir ve cihaz durumu yeniden sorgulanır.
+- **Olay geçmişi** İstanbul yerel tarih aralığı ve olay türüyle filtrelenir. Fotoğraflar oturum doğrulanan olay uç noktasından açılır.
+- **Güvenlik bölgesi** Canvas üzerinde nokta ekleme, sürükleme, kaldırma, temizleme ve varsayılana dönmeyi destekler. Sunucu polygonu doğrular ve SQLite'a kaydeder.
+- **Sistem ayarları** güven eşiği, ardışık kare, cooldown, hedef FPS ve saklama sınırlarını SQLite'a yazar. AI değişiklikleri güvenli kare sınırında uygulanır. Önceki kare dizisi ve teslim edilmemiş kararlar geçersiz kılınır. Başlamış cooldown sona erene kadar korunur.
+
+Tarayıcı oturumları sunucu tarafında tutulur ve sekiz saat sonra sona erer. Başarılı giriş oturum kimliğini yeniler. Çıkış eski kimliği geçersiz kılar. Çerezler HttpOnly, SameSite=Lax ve HTTPS isteklerinde Secure kullanır. Giriş, çıkış ve değişiklik API’leri oturuma bağlı CSRF kontrolünden geçer. `/api/health` bağımsız sağlık denetimidir. [OWASP oturum rehberi](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) · [OWASP CSRF rehberi](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)
 
 ## PC uygulamasını çalıştırma
 
@@ -194,6 +230,7 @@ Temizleme başlangıçta, olay işlendikten sonra ve dahili servis çağrısıyl
 .\.venv\Scripts\python.exe -m pytest -v
 .\.venv\Scripts\python.exe -m pytest -v -s tests/test_live_device.py
 .\.venv\Scripts\python.exe -m pytest -v -s tests/test_backend_integration.py
+.\.venv\Scripts\python.exe -m pytest -v -s tests/test_web_integration.py
 ```
 
 Tam test çalıştırması 8000 ve 8001 portlarının boş olmasını gerektirir. Canlı testler Uvicorn'u kendi başlatıp kapatır, heartbeat düşüşünü gerçek zamanla ölçer ve geçici SQLite dosyasını yeniden açarak olay ile fotoğrafın korunduğunu doğrular.

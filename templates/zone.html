@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block scripts %}<script type="module" src="/static/js/zone.js"></script>{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="section-head">
+    <div><h2>Bölge düzenleyici</h2><p class="muted">Nokta eklemek için tıklayın, taşımak için sürükleyin.</p></div>
+    <button id="load-photo" type="button" class="secondary" disabled>Kamera fotoğrafını getir</button>
+  </div>
+  <canvas id="zone-canvas" width="640" height="480" aria-label="Kamera görüntüsü üzerinde güvenlik bölgesi"></canvas>
+  <div class="zone-toolbar">
+    <button id="undo-point" type="button" class="secondary" disabled>Son noktayı kaldır</button>
+    <button id="clear-points" type="button" class="secondary" disabled>Bölgeyi temizle</button>
+    <button id="reset-zone" type="button" class="secondary" disabled>Varsayılana dön</button>
+    <button id="save-zone" type="button" class="primary" disabled>Bölgeyi kaydet</button>
+  </div>
+  <p id="zone-note" class="feedback" role="status">Bölge yükleniyor…</p>
+</section>
+{% endblock %}

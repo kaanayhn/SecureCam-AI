@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block scripts %}<script type="module" src="/static/js/events.js"></script>{% endblock %}
+{% block content %}
+<section class="card">
+  <form id="filters" class="filter-row">
+    <label>Başlangıç tarihi<input name="start" type="date"></label>
+    <label>Bitiş tarihi<input name="end" type="date"></label>
+    <label>Olay türü<select name="type"><option value="">Tümü</option><option value="zone_violation">Bölge ihlali</option></select></label>
+    <button class="primary" type="submit">Filtrele</button>
+  </form>
+  <p id="event-note" class="feedback" role="status">Olaylar yükleniyor…</p>
+  <div class="table-scroll">
+    <table aria-label="Olay geçmişi">
+      <thead><tr><th>Zaman (İstanbul)</th><th>Olay</th><th>Mod</th><th>Kişi</th><th>Güven</th><th>Alarm</th><th>Telegram</th><th>Fotoğraf</th></tr></thead>
+      <tbody id="event-rows"></tbody>
+    </table>
+  </div>
+  <div class="pagination">
+    <button id="previous" type="button" class="secondary" disabled>Önceki</button>
+    <span id="page-number" aria-live="polite">Sayfa 1</span>
+    <button id="next" type="button" class="secondary" disabled>Sonraki</button>
+  </div>
+</section>
+<dialog id="photo-dialog" aria-labelledby="photo-title">
+  <div class="section-head"><h2 id="photo-title">Olay fotoğrafı</h2><button id="close-photo" class="secondary" type="button">Kapat</button></div>
+  <p id="photo-note" role="status"></p>
+  <img id="event-photo" alt="İşaretli olay fotoğrafı" hidden>
+</dialog>
+{% endblock %}

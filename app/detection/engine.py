@@ -60,6 +60,13 @@ class AIEngine:
     def start_event_cooldown(self) -> None:
         self._policy.start_cooldown()
 
+    def configure(self, settings: AISettings, zone: Zone) -> None:
+        if self._busy:
+            raise RuntimeError("AI configuration must be applied between frames")
+        self._zone = zone
+        self._confidence = settings.confidence
+        self._policy.configure(settings)
+
     async def process_next(self, *, allow_events: bool = True, defer_cooldown: bool = False) -> FrameResult:
         if self._busy:
             raise FrameError("capture", "another frame is already being processed")

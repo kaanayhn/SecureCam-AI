@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% if session and session.authenticated %}<meta name="csrf-token" content="{{ session.csrf }}">{% endif %}
+  <title>{{ title }} · SecureCam AI</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+  {% block scripts %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+  {% if session and session.authenticated %}
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">SC</span><span>SecureCam AI</span></a>
+      <nav class="navigation" aria-label="Panel">
+        <a href="/" {% if page == 'dashboard' %}aria-current="page"{% endif %}>Genel bakış</a>
+        <a href="/events" {% if page == 'events' %}aria-current="page"{% endif %}>Olay geçmişi</a>
+        <a href="/zone" {% if page == 'zone' %}aria-current="page"{% endif %}>Güvenlik bölgesi</a>
+        <a href="/settings" {% if page == 'settings' %}aria-current="page"{% endif %}>Sistem ayarları</a>
+      </nav>
+      <form class="signout" action="/logout" method="post">
+        <input type="hidden" name="csrf" value="{{ session.csrf }}">
+        <button type="submit" class="secondary">Çıkış yap</button>
+      </form>
+    </aside>
+    <main class="workspace" id="main">
+      <header class="page-header">
+        <h1>{{ title }}</h1>
+        {% if demo %}<span class="demo-indicator">Simülatör demosu</span>{% endif %}
+      </header>
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+  {% else %}
+  {% block public %}{% endblock %}
+  {% endif %}
+</body>
+</html>

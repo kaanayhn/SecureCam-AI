@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block body_class %}login-view{% endblock %}
+{% block public %}
+<main class="login-card" aria-labelledby="login-title">
+  <span class="brand-mark" aria-hidden="true">SC</span>
+  <h1 id="login-title">SecureCam AI</h1>
+  <p class="muted">ESP32 güvenlik kamerası kontrol paneli</p>
+  {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+  {% if session %}
+  <form class="form-grid" action="/login" method="post">
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <label for="username">Kullanıcı adı</label>
+    <input id="username" name="username" autocomplete="username" maxlength="64" required>
+    <label for="password">Parola</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" maxlength="1024" required>
+    <button type="submit" class="primary">Giriş yap</button>
+  </form>
+  {% endif %}
+</main>
+{% endblock %}

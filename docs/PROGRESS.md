@@ -139,3 +139,30 @@ Cihaz sözleşmesinin ilk sürümü yalnızca güncel armed durumunu taşıyordu
 - Mevcut YOLO11n ağırlığıyla `cuda:0` üzerinde regresyon geçti. İnsan güveni **0,8989**, olay `15b23666-4fa5-4b3c-ba95-bee77d2b627e`. SQLite yeniden açıldığında APPLIED simülatör alarmı, tek fake bildirim ve 512×512 JPEG doğrulandı. Örnek dizin `storage/backend-demo/sc003-fix-yolo/`.
 
 Gerçek ESP32 firmware uyumu ve gerçek Telegram teslimatı doğrulama bekliyor. GitHub bağlantısı ertelenmeye devam ediyor. Teknik mimar Aşama 3 ve SC-003-FIX'i onayladı. SC-004 başlangıcında 202 test, `pip check` ve `git diff --check` tekrar geçti.
+
+## 6 Aralık 2026 — SC-004 / Aşama 4
+
+Aşama 3 ve SC-003-FIX, denetlenen 33 dosyayla `cd92a7befd510d76ea2bfb82786e393985a06659` commit'ine kaydedildi. Mesaj `feat: implement backend and event storage`. Commit sonrasında çalışma ağacı temizdi.
+
+- FastAPI, Jinja2, CSS ve Vanilla JavaScript ile Türkçe panel eklendi. Cihaz durum sorgusu ve tekil JPEG, cihaz istemcisini kullanıyor. ARM, DISARM ve SILENCE cihazın verdiği sonuçla gösteriliyor. Arşiv UTC kayıtları İstanbul saatinde listeliyor ve fotoğrafı korumalı uç noktadan sunuyor.
+- Scrypt parola doğrulaması, sekiz saatlik sunucu tarafı oturum, sınırlı giriş denemesi ve oturuma bağlı CSRF kullanılıyor. Giriş yapınca oturum yenileniyor, çıkışta iptal ediliyor. `/api/health` mevcut sözleşmesini koruyor ve varsayılan durumda AI yüklenmiyor.
+- Polygon ve değiştirilir AI/saklama ayarları SQLite'ta kalıcı. Runtime ayarları kareler arasında uyguluyor. Teslim edilmemiş eski kararlar geçersiz kılınıyor. Başlamış cooldown korunuyor.
+- Jinja2 3.1.6 ve Windows IANA saat dilimi verisi tzdata 2026.6 açıkça sabitlendi. Python-multipart 0.0.34 ve python-dotenv 1.2.4 eklendi. PyTorch/CUDA kurulumu korundu.
+- PowerShell başlatma ve durdurma testinde PC sağlık yanıtı HTTP 200 ve iki betiğin çıkış kodu 0 oldu. Demo, ayrı SQLite ve simülatör kullandı. Durdurma işlemi o çalıştırmaya ait kimlikle iki Uvicorn servisini kapattı.
+
+### Doğrulama
+
+| Kriter | Sonuç |
+| --- | --- |
+| Otomatik testler | PASS · `pytest -v -rP` çıkış 0, 241 test, 57,35 sn. Son arayüz düzeltmesinden sonra `pytest -q` çıkış 0, 202 önceki test dahil **241 test**, 59,17 sn. |
+| Gerçek HTTP panel akışı | PASS · Oturumsuz erişim reddedildi. Giriş, JPEG, ARM, AI_ACTIVE, olay kaydı, olay JPEG'i, polygon, ayar, SILENCE ve DISARM doğrulandı. Simülatör durunca HTTP 503, çıkış sonrası eski oturumla HTTP 401. Yeniden açılışta ayarlar, bölge ve arşiv korundu. |
+| Gerçek YOLO11n | PASS · Mevcut ağırlıkla `cuda:0` pozitif olay `cd7c8820-7485-4fef-be38-aed680bb6337`. Simülatör alarmı APPLIED, bir fake Telegram bildirimi ve işaretli JPEG. Arşiv `storage/backend-demo/sc004-yolo/`. |
+| Chrome tarayıcı | PASS · Chrome 158.0.8127.108 headless ile giriş, gezinme, fotoğraf, üç cihaz komutu, olay fotoğrafı, Canvas nokta oluşturma ve sürükleme, ayar kalıcılığı, simülatör kapanınca eski fotoğraf uyarısı ve çıkış. JavaScript konsolunda hata görülmedi. |
+| Görsel ve mobil | PASS · Masaüstü 1440×900 ve mobil 390×844. Mobil kontrolde yatay taşma görülmedi. `storage/web-smoke/login-1440x900.png`, `storage/web-smoke/dashboard-1440x900.png`, `storage/web-smoke/dashboard-390x844.png`. |
+| Paket, Git, sır ve port denetimi | PASS · `pip check` ve `git diff --check` çıkış 0. Sır taraması 100 dosyayı inceledi. Teknik rehberlerin iki kopyası commit ile eşleşti. `.env`, DB, model ve görseller Git dışında. Staging alanı boş. 8000 ve 8001'de dinleyici kalmadı. |
+| Fiziksel ESP32-S3 ve gerçek Telegram | BLOCKED · Testler loopback simülatör ve fake Telegram ile yapıldı. |
+| Aşama 5 | BLOCKED · Teknik mimar onayı bekleniyor. Firmware, gerçek kamera pin profili ve ARM oturumu cihaz sözleşmesi uygulanacak. |
+
+Computer Use tarayıcı erişim servisi kullanılamadı. Kurulu Chrome headless test modunda kullanıldı. İlk tarayıcı koşusunda polygon düğmeleri veri yüklenmeden etkinleşiyordu. Yükleme sırasında düğmeler kapatıldı ve tarayıcı senaryosu tekrar geçti.
+
+Teknik mimar Aşama 4'ü onayladı. SC-005.1 başlangıcında önceki 241 test 57,43 saniyede tekrar geçti. `pip check` ve `git diff --check` çıkış kodu 0 oldu. GitHub bağlantısı ertelenmeye devam ediyor.

@@ -129,3 +129,63 @@ class BackendDeviceStub:
 @pytest.fixture
 async def backend_device(test_jpeg):
     return BackendDeviceStub(test_jpeg)
+
+
+@pytest.fixture(scope="session")
+def web_account():
+    from app.security.auth import WebCredentials, hash_password
+
+    phrase = "temporary browser test passphrase"
+    return WebCredentials("test-web-admin", hash_password(phrase), token_urlsafe(48)), phrase
+
+
+@pytest.fixture
+def page_token():
+    import re
+
+    def extract(response, *, meta=False):
+        field = r'name="csrf-token" content="([^"]+)"' if meta else r'name="csrf" value="([^"]+)"'
+        found = re.search(field, response.text)
+        assert found, response.text
+        return found.group(1)
+
+    return extract
+
+
+@pytest.fixture
+async def web(backend, simulator, device_key, web_account, clock):
+    from app.config import DeviceSettings
+    from app.main import create_app
+
+    settings, _, _ = backend
+    credentials, _ = web_account
+    app = create_app(
+        credentials=credentials, backend=settings, enabled=False, target=DeviceSettings(api_key=device_key),
+        auth_clock=clock, device_transport=httpx.ASGITransport(app=simulator),
+    )
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+            yield app, client
+
+
+@pytest.fixture
+def web_login(web_account, page_token):
+    async def sign_in(client, *, phrase=None, username=None):
+        credentials, real_phrase = web_account
+        page = await client.get("/login")
+        return await client.post("/login", data={
+            "username": credentials.username if username is None else username,
+            "password": real_phrase if phrase is None else phrase,
+            "csrf": page_token(page),
+        })
+
+    return sign_in
+
+
+@pytest.fixture
+async def signed_web(web, web_login, page_token):
+    app, client = web
+    response = await web_login(client)
+    assert response.status_code == 303
+    token = page_token(await client.get("/"), meta=True)
+    return app, client, {"X-CSRF-Token": token}

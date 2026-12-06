@@ -16,6 +16,7 @@ from app.database.session import Database
 from app.detection.contracts import Detector
 from app.detection.engine import AIEngine, FrameError, FrameResult
 from app.detection.yolo import YoloDetector
+from app.detection.zone import Zone
 from app.security.event_service import ArchiveError, Device, EventService, permits_event
 from app.security.health import FrameHealth
 from app.security.lease import runtime_lease
@@ -27,6 +28,7 @@ class AIRuntime:
     def __init__(
         self, engine: AIEngine, settings: BackendSettings, ai: AISettings,
         *, device: Device | None = None, events: EventService | None = None,
+        detector: Detector | None = None,
         clock: Callable[[], float] = monotonic,
     ) -> None:
         if events is not None and (device is None or events.device is not device):
@@ -35,6 +37,7 @@ class AIRuntime:
         self.settings = settings
         self.events = events
         self._device = device if device is engine.source else None
+        self._detector = detector
         self._clock = clock
         self._period = 1 / ai.capture_fps
         self.health = FrameHealth()
@@ -44,6 +47,39 @@ class AIRuntime:
         self._generation = 0
         self._arm_session_id: UUID | None = None
         self._problem: str | None = None
+        self._frame_failed = False
+        self._configuration_suspended = False
+        self._configuration: tuple[AISettings, Zone, BackendSettings, bool] | None = None
+
+    def suspend_configuration(self) -> None:
+        self._generation += 1
+        self._configuration_suspended = True
+
+    def configure(self, ai: AISettings, zone: Zone, settings: BackendSettings, *, reset: bool) -> None:
+        if reset:
+            self._generation += 1
+        pending_reset = self._configuration is not None and self._configuration[3]
+        self._configuration = (ai, zone, settings, bool(reset or pending_reset))
+        self._configuration_suspended = False
+
+    def _apply_configuration(self) -> None:
+        if self._configuration is None:
+            return
+        ai, zone, settings, reset = self._configuration
+        self._configuration = None
+        self.settings = settings
+        self._period = 1 / ai.capture_fps
+        if reset:
+            self.engine.configure(ai, zone)
+            if isinstance(self._detector, YoloDetector):
+                self._detector.confidence = ai.confidence
+
+    def panel_status(self) -> str:
+        if self._frame_failed:
+            return "error"
+        if self.health.last_frame_at is None:
+            return "starting"
+        return "healthy" if self.health.fresh(self._clock(), self.settings.frame_max_age) else "stale"
 
     def start(self, *, max_frames: int | None = None) -> None:
         if self._task is not None and not self._task.done():
@@ -52,6 +88,7 @@ class AIRuntime:
             raise ValueError("Frame limit must be positive")
         self._stopping.clear()
         self.health = FrameHealth(running=True)
+        self._frame_failed = False
         self._arm_session_id = None
         self.engine.reset_event_tracking()
         self._task = asyncio.create_task(self._run(max_frames))
@@ -115,6 +152,7 @@ class AIRuntime:
             age = self._clock() - captured_at
             return (
                 not self._stopping.is_set() and self._generation == generation
+                and not self._configuration_suspended
                 and 0 <= age <= self.settings.frame_max_age
             )
 
@@ -125,23 +163,31 @@ class AIRuntime:
             await self._issue("AI event archive unavailable")
 
     async def _cycle(self) -> None:
+        self._apply_configuration()
         status = await self._device_status()
-        session_id = status.arm_session_id if status is not None and permits_event(status) else None
+        session_id = (
+            status.arm_session_id
+            if status is not None and permits_event(status) and not self._configuration_suspended else None
+        )
         if self._stopping.is_set():
             return
         self._observe_session(session_id)
+        self._apply_configuration()
+        generation = self._generation
         captured_at = self._clock()
         try:
             result = await self.engine.process_next(
                 allow_events=session_id is not None, defer_cooldown=self.events is not None,
             )
         except FrameError as exc:
+            self._frame_failed = True
             self.health.last_frame_at = None
             self._generation += 1
             await self._issue(f"AI frame failed at {exc.stage}")
             return
         if self._stopping.is_set():
             return
+        self._frame_failed = False
         self.health.last_frame_at = captured_at
         if not self.health.fresh(self._clock(), self.settings.frame_max_age):
             self._invalidate_arming()
@@ -158,16 +204,19 @@ class AIRuntime:
             if current_status is not None and permits_event(current_status) else None
         )
         self._observe_session(current_session)
-        if session_id != current_session:
+        if session_id != current_session or generation != self._generation:
             return
         if result.event is not None and self.events is not None:
             # At most one delivery is in flight. A second candidate applies
             # backpressure and is rechecked for freshness before any side effect.
             if self._delivery is not None:
                 await self._delivery
-            if not self._stopping.is_set() and self.health.fresh(self._clock(), self.settings.frame_max_age):
+            if (
+                generation == self._generation and not self._stopping.is_set()
+                and self.health.fresh(self._clock(), self.settings.frame_max_age)
+            ):
                 self.engine.start_event_cooldown()
-                self._delivery = asyncio.create_task(self._deliver(result, self._generation, captured_at, session_id))
+                self._delivery = asyncio.create_task(self._deliver(result, generation, captured_at, session_id))
 
     async def _run(self, max_frames: int | None) -> None:
         frames = 0
@@ -201,6 +250,7 @@ async def open_runtime(
             resources.callback(database.close)
             repository = Repository(database)
             options, zone = await asyncio.to_thread(repository.load_ai, ai if ai is not None else AISettings.from_env())
+            settings = await asyncio.to_thread(repository.load_retention, settings)
             if settings.camera_source == "esp32":
                 target = device_settings if device_settings is not None else DeviceSettings.from_env()
                 if not target.api_key:
@@ -221,7 +271,9 @@ async def open_runtime(
                     if settings.camera_source == "webcam" else FixtureCamera()
                 )
             model = detector if detector is not None else await asyncio.to_thread(YoloDetector, options)
-            runtime = AIRuntime(AIEngine(source, model, zone, options), settings, options, device=device, events=events)
+            runtime = AIRuntime(
+                AIEngine(source, model, zone, options), settings, options, device=device, events=events, detector=model,
+            )
             try:
                 yield runtime, repository
             finally:

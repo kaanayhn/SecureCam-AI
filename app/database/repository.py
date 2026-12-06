@@ -1,4 +1,4 @@
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from json import dumps
 from uuid import UUID
@@ -7,7 +7,7 @@ from pydantic import TypeAdapter
 from sqlalchemy import delete, or_, select
 from sqlalchemy.dialects.sqlite import insert
 
-from app.config import AISettings
+from app.config import AISettings, BackendSettings
 from app.database.models import AlarmStatus, Event, EventReceipt, NotificationStatus, Setting, SystemLog
 from app.database.session import Database
 from app.detection.contracts import ViolationEvent
@@ -94,11 +94,16 @@ class Repository:
                     event.notification_status = NotificationStatus.UNKNOWN
             return [(event.id, event.image_path) for event in events]
 
-    def save_ai(self, settings: AISettings, zone: Zone) -> None:
+    def save_ai(self, settings: AISettings, zone: Zone, *, backend: BackendSettings | None = None) -> None:
         value = {"config": asdict(settings), "zone": zone.points}
         AI_SETTINGS_ADAPTER.validate_json(dumps(value["config"]), strict=True)
         Zone(value["zone"])
         with self._sessions.begin() as session:
+            previous = session.get(Setting, "ai")
+            if backend is not None:
+                value["retention"] = {"retention_days": backend.retention_days, "max_events": backend.max_events}
+            elif previous is not None and "retention" in previous.value:
+                value["retention"] = previous.value["retention"]
             session.merge(Setting(key="ai", value=value))
 
     def load_ai(self, defaults: AISettings) -> tuple[AISettings, Zone]:
@@ -108,6 +113,17 @@ class Repository:
                 return defaults, Zone()
             settings = AI_SETTINGS_ADAPTER.validate_json(dumps(setting.value["config"]), strict=True)
             return settings, Zone(setting.value["zone"])
+
+    def load_retention(self, defaults: BackendSettings) -> BackendSettings:
+        with self._sessions() as session:
+            setting = session.get(Setting, "ai")
+            if setting is None:
+                return defaults
+            retention = setting.value.get("retention", {})
+            return replace(
+                defaults, retention_days=retention.get("retention_days", defaults.retention_days),
+                max_events=retention.get("max_events", defaults.max_events),
+            )
 
     def log(self, level: str, message: str) -> None:
         with self._sessions.begin() as session:
