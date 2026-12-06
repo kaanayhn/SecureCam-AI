@@ -98,3 +98,44 @@ Aşama 1, önceki aşamanın 17 doğrulanmış dosyasıyla `73302713dd206f777f62
 | GitHub ve Aşama 3 | BLOCKED · GitHub kullanıcı kararıyla ertelendi. Olay kaydı, arşiv, alarm, Telegram ve sağlıklı heartbeat entegrasyonu Aşama 3 onayı bekliyor. |
 
 Aşama 2 teknik mimar tarafından onaylandı. SC-003 başlangıcında önceki 121 test yeniden geçti ve `pip check` bağımlılık sorunu bildirmedi.
+
+## 6 Aralık 2026 — SC-003 / Aşama 3
+
+Aşama 2, denetlenen 22 dosyayla `7f1c015537be3480c23478f2e7553b8d2f78d618` commit'ine kaydedildi. Mesaj `feat: implement AI detection engine`. Commit sonrasında çalışma ağacı temizdi.
+
+- SQLAlchemy **2.0.58**, SQLite **3.45.1**. Proje ortamında PyTorch `2.10.0+cu128` ve torchvision `0.25.0+cu128` doğrulandı. SQLAlchemy, olay, ayar, log ve kalıcı UUID kayıtlarını ayrı tablolar halinde yönetiyor.
+- Olay servisi cihazın armed ve AI_ACTIVE durumunu doğruluyor, UUID'yi SQLite işleminde ayırıyor ve fotoğrafı UUID'ye bağlı göreli yolla saklıyor. Eşzamanlı ve yeniden açılış sonrası duplicate engeli doğrulandı. PENDING işlemler yeniden açılışta UNKNOWN olarak kurtarılıyor.
+- AI döngüsü açıkça etkinleştirildiğinde çalışıyor. Seri görüntü işleme olay döngüsünün dışında. Heartbeat aynı cihazın geçerli ve güncel karesine bağlı. Fixture/webcam ile cihaz sinyali üretilemiyor. Olay teslimatının gecikmesi sağlıklı karelerin heartbeat'ini engellemiyor.
+- Varsayılan saklama 7 gün ve 200 arşiv kaydı. Temizleme en yeni ve aktif kayıtları koruyor. Geçersiz yollar ve sembolik bağlantıların hedefleri silinmiyor. Tanılama logları son 500 kayıtla sınırlı.
+
+### Gerçek HTTP ve demo kanıtı
+
+- Deterministik canlı testte üçüncü geçerli kare tamamlanmadan olay oluşmadı. Sonraki sonuçta tek SQLite olayı, tek fotoğraf, APPLIED alarm ve tek fake Telegram bildirimi görüldü. Tekrarlı UUID ikinci işlem başlatmadı. Alarm, aktif görüldükten **4,984 sn** sonra kapandı. Kamera arızasında heartbeat kesildi ve son heartbeat'ten **15,031 sn** sonra STANDALONE gözlemlendi. Temiz ilk koşuda süre 15,016 sn idi. Kamera düzeldiğinde yeni başarılı kareden sonra AI_ACTIVE geri geldi. SQLite tekrar açılınca olay ve 32.415 baytlık JPEG doğrulandı.
+- Fake dedektörlü demo `--show-fallback` ile ayrıca **15,000 sn** ölçtü. Kalıcı örnek olay `33032340-939b-4e9d-abe8-115b1a71a255`, fotoğraf **640×480**. Dizin `storage/backend-demo/sc003-fixture/`.
+- Ayrı YOLO11n demosu `cuda:0` üzerinde izinli NASA karesinde **0,8989** güvenle bir insanı, demo için ayarlanan polygonun içinde tespit etti. Tek arşiv olayı, APPLIED simülatör alarmı ve bir fake bildirim doğrulandı. Olay `4db1de94-80a5-49af-a6ef-7b263d0dd000`, fotoğraf **512×512**. Dizin `storage/backend-demo/sc003-yolo/`. [NASA test görüntüsü](https://scikit-image.org/docs/stable/api/skimage.data.html#skimage.data.astronaut)
+
+| Kabul kriteri | Durum |
+| --- | --- |
+| Tüm otomatik testler | PASS · `pytest -v -rP` çıkış 0. 121 önceki test dahil 180 test, 39,10 sn. |
+| Bağımlılık, Git ve port denetimi | PASS · `pip check` ve `git diff --check` çıkış 0. 8000 ve 8001'de dinleyen süreç kalmadı. |
+| SQLite, UTC, filtreler, pagination ve tekrar açılış | PASS |
+| Fotoğraf yazma, duplicate, PENDING kurtarma ve saklama | PASS |
+| Armed/AI_ACTIVE doğrulaması, alarm ve heartbeat yarışları | PASS |
+| Gerçek HTTP simülatör, fallback ve sağlıklı dönüş | PASS |
+| Gerçek YOLO11n pozitif olay | PASS |
+| Telegram HTTPX mock, fake gönderici, hata ve sır denetimi | PASS |
+| Gerçek Telegram internet teslimatı | BLOCKED · Kullanıcı yapılandırması ve açık test bekliyor. |
+| Fiziksel ESP32, buzzer ve kamera | BLOCKED · Donanım henüz mevcut değil. |
+| Aşama 4 | BLOCKED · Teknik mimar onayı bekliyor. Panel, oturum doğrulaması, CSRF ve korumalı HTTP uç noktaları bu kapsama ait. |
+
+Cihaz sözleşmesinin ilk sürümü yalnızca güncel armed durumunu taşıyordu. İki sorgu arasında tamamlanan DISARM/ARM geçişi ve süre sınırı olmayan receipt tablosu aşağıdaki düzeltmede ele alındı.
+
+## 6 Aralık 2026 — SC-003-FIX
+
+- Simülatör gerçek ARM geçişinde bir `arm_session_id` UUID'si üretiyor, DISARM'da geçersiz kılıyor. Tekrarlı ARM, SILENCE ve mod geçişleri oturum kimliğini koruyor. İstemci alarm isteğine olayın özgün oturumunu ekliyor. Eski oturum cihazda HTTP 409 ile reddediliyor. Cihazın reddettiği alarm başarılı kaydedilmiyor ve henüz gönderilmemiş bildirim atlanıyor.
+- Runtime hem kare öncesinde hem kare sonrasında oturumu doğruluyor. Hızlı DISARM–ARM geçişinde önceki kareler ve bekleyen iş geçersiz sayılıyor. Yeni olay üç yeni kare gerektiriyor. Geçerli olayla başlamış cooldown korunuyor. Firmware uyumluluğu için cihazın aynı sözleşmeyi uygulaması gerekiyor.
+- `event_receipts` tablosu UTC kayıt zamanı ve indeks kazandı. Arşiv dışında kalan receipt'lere varsayılan 30 gün ve en yeni 10.000 sınırı uygulanıyor. Aktif/arşivdeki olayların receipt'leri korunuyor. Yükseltme eski kimlikleri koruyor ve mevcut olay tarihi yoksa bir defalık yükseltme zamanı kullanıyor. Temizlenen eski kimlikler yeniden işlenebilir.
+- `pytest -v -rP` çıkış kodu `0`. Önceki 180 test dahil **202 test** geçti. Gerçek Uvicorn denetiminde iki PC durum sorgusu arasında DISARM–ARM yapıldı. Yeni kimlik farklıydı. Eski kimlik HTTP 409 aldı ve alarm pasif kaldı. Yeni kimlikle alarm uygulandı. Önceki backend testinde alarm otomatik kapanışı 4,969 sn ve kamera arızası sonrası STANDALONE geçişi 15,031 sn ölçüldü.
+- Mevcut YOLO11n ağırlığıyla `cuda:0` üzerinde regresyon geçti. İnsan güveni **0,8989**, olay `15b23666-4fa5-4b3c-ba95-bee77d2b627e`. SQLite yeniden açıldığında APPLIED simülatör alarmı, tek fake bildirim ve 512×512 JPEG doğrulandı. Örnek dizin `storage/backend-demo/sc003-fix-yolo/`.
+
+Gerçek ESP32 firmware uyumu ve gerçek Telegram teslimatı doğrulama bekliyor. GitHub bağlantısı ertelenmeye devam ediyor. Teknik mimar Aşama 3 ve SC-003-FIX'i onayladı. SC-004 başlangıcında 202 test, `pip check` ve `git diff --check` tekrar geçti.

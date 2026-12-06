@@ -11,9 +11,9 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.camera.contracts import ControlRequest, DeviceHealth, DeviceStatus, HeartbeatAck
-from app.camera.source import FixtureCamera
+from app.camera.source import CameraSource, FixtureCamera
 from simulator.config import SimulatorSettings
-from simulator.state import AlarmUnavailable, CameraFault, DeviceState
+from simulator.state import AlarmUnavailable, ArmSessionMismatch, CameraFault, DeviceState
 
 
 class SimulatorPatch(BaseModel):
@@ -25,7 +25,8 @@ class SimulatorPatch(BaseModel):
 
 
 def create_app(
-    settings: SimulatorSettings | None = None, *, clock: Callable[[], float] = monotonic
+    settings: SimulatorSettings | None = None, *, clock: Callable[[], float] = monotonic,
+    camera: CameraSource | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(application: FastAPI):
@@ -33,7 +34,7 @@ def create_app(
         state = DeviceState(config, clock)
         application.state.key = config.api_key.encode("ascii")
         application.state.device = state
-        application.state.camera = FixtureCamera()
+        application.state.camera = camera if camera is not None else FixtureCamera()
 
         async def maintain_timers() -> None:
             while True:
@@ -57,6 +58,14 @@ def create_app(
     @application.exception_handler(RequestValidationError)
     async def validation_error(_, exc: RequestValidationError) -> JSONResponse:
         return JSONResponse({"error": exc.errors()[0]["msg"]}, status_code=422)
+
+    @application.exception_handler(ArmSessionMismatch)
+    async def stale_arm_session(_, exc: ArmSessionMismatch) -> JSONResponse:
+        return JSONResponse({"error": str(exc), "code": "arm_session_mismatch"}, status_code=409)
+
+    @application.exception_handler(AlarmUnavailable)
+    async def alarm_unavailable(_, exc: AlarmUnavailable) -> JSONResponse:
+        return JSONResponse({"error": str(exc)}, status_code=409)
 
     async def authorized_state(
         key: Annotated[str | None, Header(alias="X-Device-Key")] = None,
@@ -99,10 +108,7 @@ def create_app(
 
     @application.post("/control")
     async def control(command: ControlRequest, state: Device) -> DeviceStatus:
-        try:
-            return state.control(command)
-        except AlarmUnavailable as exc:
-            raise HTTPException(409, str(exc)) from exc
+        return state.control(command)
 
     @application.patch("/sim/state")
     async def simulate(patch: SimulatorPatch, state: Simulation) -> DeviceStatus:

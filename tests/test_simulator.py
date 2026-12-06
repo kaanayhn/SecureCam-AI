@@ -1,18 +1,24 @@
 import asyncio
-from uuid import uuid4
+from uuid import UUID, uuid4
 
+import httpx
 import pytest
 
 from app.camera.contracts import ControlRequest
 from app.camera.source import jpeg_size
 from simulator.config import SimulatorSettings
+from simulator.main import create_app
 from simulator.state import DeviceState
 
 pytestmark = pytest.mark.anyio
 
 
-async def control(api, action, event_id=None):
-    return await api.post("/control", json={"action": action, "event_id": event_id})
+async def control(api, action, event_id=None, *, arm_session_id=None):
+    if action == "TRIGGER_ALARM" and arm_session_id is None:
+        arm_session_id = (await current_status(api))["arm_session_id"] or str(uuid4())
+    return await api.post("/control", json={
+        "action": action, "event_id": event_id, "arm_session_id": arm_session_id,
+    })
 
 
 async def arm_for_ai(api):
@@ -47,6 +53,7 @@ async def test_device_status_contract(device_api):
         "camera_ok": True,
         "pir_state": False,
         "uptime_ms": 0,
+        "arm_session_id": None,
     }
 
 
@@ -224,13 +231,77 @@ async def test_trigger_requires_valid_event_id(device_api, event_id):
 
 async def test_event_history_evicts_oldest_id(device_key, clock):
     state = DeviceState(SimulatorSettings(api_key=device_key, event_history_size=2), clock)
-    state.control(ControlRequest(action="ARM"))
+    session = state.control(ControlRequest(action="ARM")).arm_session_id
     state.heartbeat()
+
+    def trigger(event_id):
+        return state.control(ControlRequest(action="TRIGGER_ALARM", event_id=event_id, arm_session_id=session))
+
     for event_id in ("first", "second", "third"):
-        state.control(ControlRequest(action="TRIGGER_ALARM", event_id=event_id))
+        trigger(event_id)
         state.control(ControlRequest(action="SILENCE"))
-    assert state.control(ControlRequest(action="TRIGGER_ALARM", event_id="second")).alarm_active is False
-    assert state.control(ControlRequest(action="TRIGGER_ALARM", event_id="first")).alarm_active is True
+    assert trigger("second").alarm_active is False
+    assert trigger("first").alarm_active is True
+
+
+async def test_first_arm_creates_uuid_and_repeat_arm_keeps_it(device_api):
+    first = (await control(device_api, "ARM")).json()["arm_session_id"]
+    assert UUID(first).version == 4
+    assert (await control(device_api, "ARM")).json()["arm_session_id"] == first
+
+
+async def test_disarm_invalidates_session_and_rearm_allocates_new_one(device_api):
+    first = (await control(device_api, "ARM")).json()["arm_session_id"]
+    assert (await control(device_api, "DISARM")).json()["arm_session_id"] is None
+    assert (await control(device_api, "ARM")).json()["arm_session_id"] != first
+
+
+async def test_silence_and_heartbeat_mode_changes_keep_session(device_api, clock):
+    session = (await control(device_api, "ARM")).json()["arm_session_id"]
+    await device_api.post("/heartbeat")
+    active = await current_status(device_api)
+    assert active["mode"] == "AI_ACTIVE" and active["arm_session_id"] == session
+    assert (await control(device_api, "SILENCE")).json()["arm_session_id"] == session
+    clock.advance(15)
+    fallback = await current_status(device_api)
+    assert fallback["mode"] == "STANDALONE" and fallback["arm_session_id"] == session
+
+
+async def test_simulator_restart_issues_a_fresh_session(device_key):
+    app = create_app(SimulatorSettings(api_key=device_key))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver",
+        headers={"X-Device-Key": device_key},
+    ) as api:
+        async with app.router.lifespan_context(app):
+            first = (await control(api, "ARM")).json()["arm_session_id"]
+        async with app.router.lifespan_context(app):
+            assert (await current_status(api))["arm_session_id"] is None
+            assert (await control(api, "ARM")).json()["arm_session_id"] != first
+
+
+@pytest.mark.parametrize("bad_session", [None, "invalid"])
+async def test_trigger_requires_valid_arm_session_id(device_api, bad_session):
+    await arm_for_ai(device_api)
+    rejected = await device_api.post("/control", json={
+        "action": "TRIGGER_ALARM", "event_id": str(uuid4()), "arm_session_id": bad_session,
+    })
+    assert rejected.status_code == 422
+    assert not (await current_status(device_api))["alarm_active"]
+
+
+async def test_previous_session_and_rewrapped_duplicate_cannot_trigger(device_api):
+    await arm_for_ai(device_api)
+    old = (await current_status(device_api))["arm_session_id"]
+    duplicate, fresh = str(uuid4()), str(uuid4())
+    assert (await control(device_api, "TRIGGER_ALARM", duplicate, arm_session_id=old)).json()["alarm_active"]
+    await control(device_api, "DISARM")
+    new = (await control(device_api, "ARM")).json()["arm_session_id"]
+    for event_id, session in [(duplicate, old), (fresh, old), (duplicate, new)]:
+        response = await control(device_api, "TRIGGER_ALARM", event_id, arm_session_id=session)
+        assert response.status_code == 409 and response.json()["code"] == "arm_session_mismatch"
+        assert not (await current_status(device_api))["alarm_active"]
+    assert (await control(device_api, "TRIGGER_ALARM", fresh, arm_session_id=new)).json()["alarm_active"]
 
 
 async def test_standalone_armed_pir_rising_edge_starts_alarm(device_api, clock):

@@ -1,5 +1,6 @@
 from types import TracebackType
 from typing import Self, TypeVar
+from uuid import UUID
 
 import httpx
 from pydantic import ValidationError
@@ -40,6 +41,10 @@ class DeviceAuthError(DeviceHTTPError):
     pass
 
 
+class DeviceArmSessionMismatch(DeviceHTTPError):
+    pass
+
+
 class DeviceProtocolError(DeviceError):
     pass
 
@@ -77,7 +82,7 @@ class Esp32Client:
     ) -> httpx.Response:
         try:
             response = await self._http.request(
-                method, path, json=body.model_dump() if body is not None else None
+                method, path, json=body.model_dump(mode="json") if body is not None else None
             )
         except httpx.TimeoutException as exc:
             raise DeviceTimeout("Device request timed out") from exc
@@ -88,6 +93,13 @@ class Esp32Client:
 
         if response.status_code in (401, 403):
             raise DeviceAuthError(response.status_code)
+        if response.status_code == 409:
+            try:
+                error = response.json()
+            except ValueError:
+                error = None
+            if isinstance(error, dict) and error.get("code") == "arm_session_mismatch":
+                raise DeviceArmSessionMismatch(409)
         if not response.is_success:
             raise DeviceHTTPError(response.status_code)
         return response
@@ -118,6 +130,8 @@ class Esp32Client:
     async def send_heartbeat(self) -> HeartbeatAck:
         return await self._json("POST", "/heartbeat", HeartbeatAck)
 
-    async def send_control(self, action: Action, event_id: str | None = None) -> DeviceStatus:
-        body = ControlRequest(action=action, event_id=event_id)
+    async def send_control(
+        self, action: Action, event_id: str | None = None, *, arm_session_id: UUID | None = None,
+    ) -> DeviceStatus:
+        body = ControlRequest(action=action, event_id=event_id, arm_session_id=arm_session_id)
         return await self._json("POST", "/control", DeviceStatus, body=body)

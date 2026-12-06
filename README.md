@@ -86,12 +86,16 @@ Tüm cihaz ve simülatör kontrol uç noktaları `X-Device-Key` başlığını i
 | İstek | Başarılı yanıt |
 | --- | --- |
 | `GET /health` | `ok`, `camera_ok` ve `uptime_ms`. |
-| `GET /status` | `mode`, `armed`, `alarm_active`, `camera_ok`, `pir_state` ve `uptime_ms`. |
+| `GET /status` | `mode`, `armed`, `alarm_active`, `camera_ok`, `pir_state`, `uptime_ms` ve `arm_session_id`. |
 | `GET /snapshot` | 640×480 JPEG, `Content-Type: image/jpeg` ve `Cache-Control: no-store`. Kamera kullanılamıyorsa HTTP 503. |
 | `POST /heartbeat` | `{"ok":true}`. Süreyi yeniler ve AI_ACTIVE moduna geçer. |
 | `POST /control` | `{"action":"ARM","event_id":null}` biçiminde istek alır ve güncel cihaz durumunu döndürür. |
 
-`DISARM` sistemi pasifleştirir ve alarmı kapatır. `SILENCE` yalnızca alarmı kapatır. `TRIGGER_ALARM` için sistem kurulu ve AI_ACTIVE olmalı, ayrıca kırpılmış 1–128 karakterli bir `event_id` gönderilmelidir. Geçersiz gövde HTTP 422, yeni bir alarm komutu mevcut durumda uygulanamıyorsa HTTP 409 döndürür. Son 1024 kabul edilen olay kimliği bellekte tutulur. Tekrarlar güncel durumu döndürür ve alarm süresini değiştirmez. Mod geçişlerinde armed durumu korunur. PIR, yalnızca STANDALONE modunda yeni bir yükselen kenarla tetiklenir ve ısınma ile cooldown sürelerini uygular.
+`GET /status` ve `POST /control` yanıtlarındaki `arm_session_id`, pasifken `null`, kurulu durumdayken bir UUID'dir. DISARM'dan ARM'a geçiş yeni bir UUID oluşturur. Tekrarlı ARM, SILENCE ve heartbeat kaynaklı mod değişiklikleri mevcut oturumu korur. DISARM alarmı kapatır ve oturumu geçersiz kılar. Simülatör yeniden başladığında ilk ARM yeni bir UUID alır.
+
+Yeni bir `TRIGGER_ALARM` isteği kırpılmış 1–128 karakterli bir `event_id` ve olay karesine ait `arm_session_id` taşır. Cihaz `armed=true`, `AI_ACTIVE` ve oturum eşleşmesini komutu uygularken denetler. Eksik ya da geçersiz kimlik HTTP 422, eski oturum HTTP 409 ve `code: arm_session_mismatch` döndürür. Son 1024 kabul edilen olay kimliği cihaz belleğinde tutulur. Geçerli oturumdaki tekrar güncel durumu döndürür ve alarm süresini uzatmaz. PIR, STANDALONE modunda yeni bir yükselen kenarla tetiklenir ve ısınma ile cooldown sürelerini uygular.
+
+Gerçek ESP32 firmware'i bu oturum alanını durum ve kontrol yanıtlarına eklemeli, UUID'yi her yeni ARM oturumunda üretmeli ve alarm isteğinde oturum eşleşmesini cihaz tarafında denetlemelidir. PC, uyumsuz durum sözleşmesiyle cihazı AI_ACTIVE moduna geçirmek için heartbeat göndermez.
 
 ### Simülatör kontrolleri
 
@@ -137,11 +141,59 @@ Varsayılan normalize bölge `[[0.20,0.30],[0.80,0.30],[0.90,0.90],[0.10,0.90]]`
 
 `image` kaynağı için test dosyanızı `storage/` altında tutun. `simulator` kaynağı, yukarıdaki simülatörü ve aynı `DEVICE_API_KEY` değerini gerektirir. Fiziksel ESP32 kullanılabildiğinde aynı HTTP istemcisi `DEVICE_BASE_URL` ile cihazı hedefleyebilir. `--output` son işaretli JPEG'i `storage/` altında yeni bir dosyaya yazar. Demo yerel ihlal kararı üretir. Fiziksel ESP32 ve webcam doğrulama durumu ilerleme kaydında yer alır.
 
+## Backend çalışma döngüsü
+
+SQLite için ayrı bir sunucu gerekmez. SQLAlchemy ilk etkin çalıştırmada tabloları `DATABASE_URL` ile belirtilen SQLite dosyasında oluşturur. Varsayılan dosya `storage/securecam.db`, olay fotoğrafları `storage/snapshots/` altındadır. Uygulama yeniden açıldığında mevcut kayıtlar okunur. Olay, fotoğraf ve ayar erişimi dahili servisler üzerinden kullanılır. PC HTTP uygulaması mevcut `GET /api/health` uç noktasını sunar.
+
+AI varsayılan olarak kapalıdır. ESP32 üzerinden aktif çalışma için ayrı PowerShell terminalinden cihaz adresini ve anahtarını ayarlayın. Cihazın üretim kimlik bilgilerini ortam değişkenlerinde tutun.
+
+```powershell
+$env:AI_ENABLED = 'true'
+$env:CAMERA_SOURCE = 'esp32'
+$env:DEVICE_BASE_URL = 'http://127.0.0.1:8001'
+$secureKey = Read-Host 'Cihaz anahtari' -AsSecureString
+$env:DEVICE_API_KEY = [System.Net.NetworkCredential]::new('', $secureKey).Password
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+| Değişken | Varsayılan ve davranış |
+| --- | --- |
+| `AI_ENABLED` | `false`. Açıkken servis başına bir AI döngüsü çalışır. Aynı depolama dizini ikinci bir çalışma örneğine kilitlenir. |
+| `CAMERA_SOURCE` | `esp32`. `fixture` ve `webcam` yerel inference içindir. Bu kaynaklar cihaz heartbeat'i ve güvenlik olayı göndermez. |
+| `DATABASE_URL` | `sqlite:///./storage/securecam.db`. Dosya tabanlı SQLite. |
+| `HEARTBEAT_INTERVAL` | 5 sn. Kare ve inference başarılı olduğunda ve süre dolduğunda gönderilir. |
+| `AI_FRAME_MAX_AGE_SECONDS` | 5 sn. Güncellik, kare alım başlangıcından itibaren ölçülür. |
+| `HEARTBEAT_TIMEOUT` | 15 sn. Gerçek geri dönüş zamanlayıcısını cihaz yürütür. PC ayarı heartbeat aralığının bu süreden kısa olduğunu doğrular. |
+| `EVENT_RETENTION_DAYS` / `EVENT_MAX_COUNT` | 7 gün / 200 arşiv kaydı. |
+| `EVENT_RECEIPT_RETENTION_DAYS` / `EVENT_RECEIPT_MAX_COUNT` | 30 gün / arşiv dışında kalan en yeni 10.000 tamamlanmış tekrar koruma kaydı. |
+| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | Her ikisi varsa PC, HTTPS üzerinden bildirim gönderebilir. Eksik yapılandırma `SKIPPED` olarak kaydedilir. |
+| `TELEGRAM_USER_ID` | Gelecekteki cihaz komut yetkilendirmesi için ayrılmıştır. PC göndericisi hedef olarak chat ID kullanır. |
+
+SQLite'ta kaydedilmiş AI ayarları ve polygon, sonraki çalıştırmada ortam varsayılanlarının yerine kullanılır.
+
+Heartbeat, aynı HTTP istemcisinin aldığı güncel ve geçerli JPEG başarılı inference ürettiğinde gönderilir. Geçerli boş tespit sağlıklı bir karedir. Kamera veya inference hatasında yeni heartbeat kesilir. Sonraki geçerli kareyle gönderim yeniden başlayabilir. Kamera ve inference seri ilerler. Görüntü çözme, inference ve işaretleme FastAPI olay döngüsü dışında çalışır. Devam eden olay teslimatı ayrı bir görevde yürür. İkinci bir aday bu görevin tamamlanmasını bekler ve gönderimden önce yeniden güncellik ve cihaz durumu kontrolünden geçer.
+
+Olay servisi armed, AI_ACTIVE ve ARM oturumunu doğrular ve SQLite işleminde olay UUID'sini ayırır. Oturum değişince PC önceki kare dizisini sıfırlar. Yeni ihlal üç yeni geçerli kare gerektirir ve başlamış cooldown uygulanmaya devam eder. İşaretli JPEG atomik olarak yazılır. SQLite'a yalnızca göreli yol kaydedilir. Alarm komutu ve Telegram gönderimi öncesinde cihaz durumu ve olayın özgün oturumu tekrar doğrulanır. Cihaz eski oturumu reddederse henüz gönderilmemiş bildirim atlanır. Telegram bildiriminde HTTP durumu ve Bot API `ok` değeri denetlenir. Zaman aşımında sonuç `UNKNOWN` olur. Yeniden başlatmada PENDING sonuçlar `UNKNOWN` olarak kaydedilir. Gönderilmiş veya sonucu belirsiz istekler için geri alma garantisi yoktur. [Telegram Bot API](https://core.telegram.org/bots/api#sendphoto)
+
+Temizleme başlangıçta, olay işlendikten sonra ve dahili servis çağrısıyla yapılabilir. Yedi günden eski tamamlanmış olaylar ve sayı sınırını aşan en eski tamamlanmış olaylar fotoğraflarıyla silinir. Arşivdeki olaylara ve PENDING işlemlere ait receipt kayıtları korunur. Arşiv dışında receipt yaşı olayın UTC zamanından itibaren ölçülür. Yükseltmede eski receipt'ler için mevcut olay tarihi, olay artık yoksa yükseltme zamanı kullanılır. Süresi dolan veya sayı sınırı nedeniyle silinen eski UUID'ler için tekrar koruması sona erer. Tanılama logları ayrı tabloda son 500 kayıtla sınırlıdır.
+
+### Yerel backend demosu
+
+8001 boşken çalıştırın. Demo, kendi loopback simülatörünü ve rastgele geçici cihaz anahtarını oluşturur. SQLite ile HTTP işlemleri gerçek, bildirim fake ve alarm simülatör durumudur. Çıktılar `storage/backend-demo/` altında yeni bir dizine kaydedilir.
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.backend_demo --test-mode --frames 12 --show-fallback
+.\.venv\Scripts\python.exe -m scripts.backend_demo --test-mode --frames 10 --image storage/ai-smoke/input/astronaut.png --device auto
+```
+
+İkinci komut izinli görüntüyü simülatörün JPEG kaynağı yapar ve gerçek YOLO11n kullanır. Fiziksel ESP32 ve gerçek Telegram teslimatı doğrulama bekliyor.
+
 ## Testler
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -v
 .\.venv\Scripts\python.exe -m pytest -v -s tests/test_live_device.py
+.\.venv\Scripts\python.exe -m pytest -v -s tests/test_backend_integration.py
 ```
 
-Tam test çalıştırması 8000 ve 8001 portlarının boş olmasını gerektirir. Canlı test iki Uvicorn sunucusunu kendi başlatıp kapatır, heartbeat düşüşünü gerçek zamanla ölçer ve simülatör durduğunda istemcinin bağlantı hatasını doğrular.
+Tam test çalıştırması 8000 ve 8001 portlarının boş olmasını gerektirir. Canlı testler Uvicorn'u kendi başlatıp kapatır, heartbeat düşüşünü gerçek zamanla ölçer ve geçici SQLite dosyasını yeniden açarak olay ile fotoğrafın korunduğunu doğrular.

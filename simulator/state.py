@@ -1,6 +1,7 @@
 from collections import OrderedDict
 from collections.abc import Callable
 from typing import Literal
+from uuid import UUID, uuid4
 
 from app.camera.contracts import ControlRequest, DeviceHealth, DeviceStatus, Mode
 from simulator.config import SimulatorSettings
@@ -12,6 +13,10 @@ class AlarmUnavailable(Exception):
     pass
 
 
+class ArmSessionMismatch(AlarmUnavailable):
+    pass
+
+
 class DeviceState:
     """Mutations never await and are confined to the server event loop."""
 
@@ -20,14 +25,18 @@ class DeviceState:
         self._clock = clock
         self._started = clock()
         self.mode: Mode = "STANDALONE"
-        self.armed = False
+        self.arm_session_id: UUID | None = None
         self.pir_state = False
         self.camera_fault: CameraFault = "normal"
         self.delay_seconds = 0.0
         self._last_heartbeat: float | None = None
         self._alarm_started: float | None = None
         self._last_pir_alarm: float | None = None
-        self._event_ids: OrderedDict[str, None] = OrderedDict()
+        self._event_ids: OrderedDict[str, UUID] = OrderedDict()
+
+    @property
+    def armed(self) -> bool:
+        return self.arm_session_id is not None
 
     @property
     def camera_ok(self) -> bool:
@@ -63,6 +72,7 @@ class DeviceState:
             camera_ok=self.camera_ok,
             pir_state=self.pir_state,
             uptime_ms=self._uptime_ms(),
+            arm_session_id=self.arm_session_id,
         )
 
     def heartbeat(self) -> None:
@@ -74,23 +84,29 @@ class DeviceState:
         self.tick()
         match command.action:
             case "ARM":
-                self.armed = True
+                if not self.armed:
+                    self.arm_session_id = uuid4()
             case "DISARM":
-                self.armed = False
+                self.arm_session_id = None
                 self._alarm_started = None
             case "SILENCE":
                 self._alarm_started = None
             case "TRIGGER_ALARM":
-                self._trigger(command.event_id)
+                self._trigger(command.event_id, command.arm_session_id)
         return self.status()
 
-    def _trigger(self, event_id: str | None) -> None:
-        assert event_id is not None  # Validated by ControlRequest.
-        if event_id in self._event_ids:
+    def _trigger(self, event_id: str | None, session_id: UUID | None) -> None:
+        assert event_id is not None and session_id is not None  # Validated by ControlRequest.
+        if session_id != self.arm_session_id:
+            raise ArmSessionMismatch("TRIGGER_ALARM requires the current ARM session")
+        previous_session = self._event_ids.get(event_id)
+        if previous_session is not None:
+            if previous_session != session_id:
+                raise ArmSessionMismatch("event_id belongs to a previous ARM session")
             return
-        if not self.armed or self.mode != "AI_ACTIVE":
+        if self.mode != "AI_ACTIVE":
             raise AlarmUnavailable("TRIGGER_ALARM requires armed and AI_ACTIVE")
-        self._event_ids[event_id] = None
+        self._event_ids[event_id] = session_id
         if len(self._event_ids) > self._settings.event_history_size:
             self._event_ids.popitem(last=False)
         if self._alarm_started is None:

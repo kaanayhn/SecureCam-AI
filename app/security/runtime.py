@@ -1,0 +1,228 @@
+import asyncio
+from collections.abc import AsyncIterator, Callable
+from contextlib import AsyncExitStack, asynccontextmanager
+from time import monotonic
+from uuid import UUID
+
+from sqlalchemy.exc import SQLAlchemyError
+
+from app.camera.contracts import DeviceStatus
+from app.camera.esp32 import DeviceError, Esp32Client
+from app.camera.source import FixtureCamera
+from app.camera.webcam import WebcamCamera
+from app.config import AISettings, BackendSettings, DeviceSettings, TelegramSettings
+from app.database.repository import Repository
+from app.database.session import Database
+from app.detection.contracts import Detector
+from app.detection.engine import AIEngine, FrameError, FrameResult
+from app.detection.yolo import YoloDetector
+from app.security.event_service import ArchiveError, Device, EventService, permits_event
+from app.security.health import FrameHealth
+from app.security.lease import runtime_lease
+from app.security.storage import SnapshotStore
+from app.telegram.sender import PhotoSender, TelegramSender
+
+
+class AIRuntime:
+    def __init__(
+        self, engine: AIEngine, settings: BackendSettings, ai: AISettings,
+        *, device: Device | None = None, events: EventService | None = None,
+        clock: Callable[[], float] = monotonic,
+    ) -> None:
+        if events is not None and (device is None or events.device is not device):
+            raise ValueError("Event service must use the runtime device")
+        self.engine = engine
+        self.settings = settings
+        self.events = events
+        self._device = device if device is engine.source else None
+        self._clock = clock
+        self._period = 1 / ai.capture_fps
+        self.health = FrameHealth()
+        self._stopping = asyncio.Event()
+        self._task: asyncio.Task | None = None
+        self._delivery: asyncio.Task | None = None
+        self._generation = 0
+        self._arm_session_id: UUID | None = None
+        self._problem: str | None = None
+
+    def start(self, *, max_frames: int | None = None) -> None:
+        if self._task is not None and not self._task.done():
+            raise RuntimeError("AI runtime is already running")
+        if max_frames is not None and max_frames < 1:
+            raise ValueError("Frame limit must be positive")
+        self._stopping.clear()
+        self.health = FrameHealth(running=True)
+        self._arm_session_id = None
+        self.engine.reset_event_tracking()
+        self._task = asyncio.create_task(self._run(max_frames))
+
+    async def wait(self) -> None:
+        if self._task is not None:
+            await self._task
+
+    async def stop(self) -> None:
+        self._stopping.set()
+        self.health.running = False
+        self.health.last_frame_at = None
+        await self.wait()
+
+    async def _device_status(self) -> DeviceStatus | None:
+        if self._device is None or self._stopping.is_set():
+            return None
+        try:
+            return await self._device.get_status()
+        except DeviceError:
+            return None
+
+    def _observe_session(self, session_id: UUID | None) -> None:
+        if session_id != self._arm_session_id:
+            self._invalidate_arming()
+            self._arm_session_id = session_id
+
+    def _invalidate_arming(self) -> None:
+        self._generation += 1
+        self.engine.reset_event_tracking(preserve_cooldown=True)
+
+    async def _issue(self, message: str) -> None:
+        if self.events is not None and self._problem != message:
+            await asyncio.to_thread(self.events.log, "WARNING", message)
+        self._problem = message
+
+    async def _heartbeat(self) -> None:
+        now = self._clock()
+        if (
+            self._device is None or self._stopping.is_set()
+            or not self.health.fresh(now, self.settings.frame_max_age)
+            or not self.health.due(now, self.settings.heartbeat_interval)
+        ):
+            return
+        self.health.last_heartbeat_attempt_at = now
+        self.health.last_heartbeat_ok = False
+        try:
+            reply = await self._device.send_heartbeat()
+        except DeviceError:
+            await self._issue("AI heartbeat failed")
+            return
+        if reply.ok:
+            self.health.last_heartbeat_at = now
+            self.health.last_heartbeat_ok = True
+            self._problem = None
+
+    async def _deliver(self, result: FrameResult, generation: int, captured_at: float, session_id: UUID) -> None:
+        assert result.event is not None and self.events is not None
+
+        def current() -> bool:
+            age = self._clock() - captured_at
+            return (
+                not self._stopping.is_set() and self._generation == generation
+                and 0 <= age <= self.settings.frame_max_age
+            )
+
+        try:
+            await self.events.process(result.event, result.annotated_jpeg, arm_session_id=session_id, active=current)
+            await asyncio.to_thread(self.events.cleanup, self.settings)
+        except (ArchiveError, SQLAlchemyError):
+            await self._issue("AI event archive unavailable")
+
+    async def _cycle(self) -> None:
+        status = await self._device_status()
+        session_id = status.arm_session_id if status is not None and permits_event(status) else None
+        if self._stopping.is_set():
+            return
+        self._observe_session(session_id)
+        captured_at = self._clock()
+        try:
+            result = await self.engine.process_next(
+                allow_events=session_id is not None, defer_cooldown=self.events is not None,
+            )
+        except FrameError as exc:
+            self.health.last_frame_at = None
+            self._generation += 1
+            await self._issue(f"AI frame failed at {exc.stage}")
+            return
+        if self._stopping.is_set():
+            return
+        self.health.last_frame_at = captured_at
+        if not self.health.fresh(self._clock(), self.settings.frame_max_age):
+            self._invalidate_arming()
+            await self._issue("AI frame exceeded freshness limit")
+            return
+
+        if status is not None:
+            await self._heartbeat()
+        if session_id is None:
+            return
+        current_status = await self._device_status()
+        current_session = (
+            current_status.arm_session_id
+            if current_status is not None and permits_event(current_status) else None
+        )
+        self._observe_session(current_session)
+        if session_id != current_session:
+            return
+        if result.event is not None and self.events is not None:
+            # At most one delivery is in flight. A second candidate applies
+            # backpressure and is rechecked for freshness before any side effect.
+            if self._delivery is not None:
+                await self._delivery
+            if not self._stopping.is_set() and self.health.fresh(self._clock(), self.settings.frame_max_age):
+                self.engine.start_event_cooldown()
+                self._delivery = asyncio.create_task(self._deliver(result, self._generation, captured_at, session_id))
+
+    async def _run(self, max_frames: int | None) -> None:
+        frames = 0
+        try:
+            while not self._stopping.is_set() and (max_frames is None or frames < max_frames):
+                started = self._clock()
+                await self._cycle()
+                frames += 1
+                remaining = self._period - (self._clock() - started)
+                if remaining > 0 and (max_frames is None or frames < max_frames):
+                    try:
+                        await asyncio.wait_for(self._stopping.wait(), remaining)
+                    except TimeoutError:
+                        pass
+        finally:
+            self.health.running = False
+            self.health.last_frame_at = None
+            if self._delivery is not None:
+                await self._delivery
+                self._delivery = None
+
+
+@asynccontextmanager
+async def open_runtime(
+    settings: BackendSettings, *, ai: AISettings | None = None, detector: Detector | None = None,
+    sender: PhotoSender | None = None, device_settings: DeviceSettings | None = None,
+) -> AsyncIterator[tuple[AIRuntime, Repository]]:
+    with runtime_lease(settings.storage_dir / ".ai-runtime.lock"):
+        database = await asyncio.to_thread(Database, settings.database_url)
+        async with AsyncExitStack() as resources:
+            resources.callback(database.close)
+            repository = Repository(database)
+            options, zone = await asyncio.to_thread(repository.load_ai, ai if ai is not None else AISettings.from_env())
+            if settings.camera_source == "esp32":
+                target = device_settings if device_settings is not None else DeviceSettings.from_env()
+                if not target.api_key:
+                    raise ValueError("DEVICE_API_KEY is required for the ESP32 runtime")
+                device = await resources.enter_async_context(Esp32Client(target))
+                source = device
+                if sender is None:
+                    telegram = TelegramSender(TelegramSettings.from_env())
+                    resources.push_async_callback(telegram.aclose)
+                    sender = telegram
+                events = EventService(repository, SnapshotStore(settings.storage_dir), device, sender)
+                await asyncio.to_thread(events.recover)
+                await asyncio.to_thread(events.cleanup, settings)
+            else:
+                device = events = None
+                source = (
+                    resources.enter_context(WebcamCamera(options.webcam_index))
+                    if settings.camera_source == "webcam" else FixtureCamera()
+                )
+            model = detector if detector is not None else await asyncio.to_thread(YoloDetector, options)
+            runtime = AIRuntime(AIEngine(source, model, zone, options), settings, options, device=device, events=events)
+            try:
+                yield runtime, repository
+            finally:
+                await runtime.stop()

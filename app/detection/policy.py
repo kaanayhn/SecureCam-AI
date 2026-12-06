@@ -20,6 +20,13 @@ class ViolationPolicy:
     def reset(self) -> None:
         self._consecutive = 0
 
+    def reset_session(self) -> None:
+        self.reset()
+        self._last_event = None
+
+    def start_cooldown(self) -> None:
+        self._last_event = self._clock()
+
     def people_in_zone(
         self, detections: Iterable[Detection], zone: Zone, width: int, height: int
     ) -> tuple[Detection, ...]:
@@ -29,7 +36,7 @@ class ViolationPolicy:
             and zone.contains(detection.foot, width, height)
         )
 
-    def observe(self, people: tuple[Detection, ...]) -> ViolationEvent | None:
+    def observe(self, people: tuple[Detection, ...], *, defer_cooldown: bool = False) -> ViolationEvent | None:
         now = self._clock()
         if not people or (
             self._last_event is not None and now - self._last_event < self._cooldown_seconds
@@ -41,7 +48,8 @@ class ViolationPolicy:
         if self._consecutive < self._required_frames:
             return None
 
-        self._last_event = now
+        if not defer_cooldown:
+            self._last_event = now
         self.reset()
         return ViolationEvent(
             event_id=uuid4(),

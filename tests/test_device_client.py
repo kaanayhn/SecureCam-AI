@@ -43,9 +43,10 @@ async def test_client_snapshot(device_client):
 
 
 async def test_client_control_commands(device_client):
-    assert (await device_client.send_control("ARM")).armed
+    armed = await device_client.send_control("ARM")
+    assert armed.armed and armed.arm_session_id is not None
     assert (await device_client.send_heartbeat()).ok
-    assert (await device_client.send_control("TRIGGER_ALARM", str(uuid4()))).alarm_active
+    assert (await device_client.send_control("TRIGGER_ALARM", str(uuid4()), arm_session_id=armed.arm_session_id)).alarm_active
     assert not (await device_client.send_control("SILENCE")).alarm_active
     assert not (await device_client.send_control("DISARM")).armed
 
@@ -144,9 +145,20 @@ async def test_client_rejects_invalid_status_schema():
     transport = httpx.MockTransport(
         lambda _: httpx.Response(200, json={
             "mode": "STANDALONE", "armed": "false", "alarm_active": False,
-            "camera_ok": True, "pir_state": False, "uptime_ms": 100,
+            "camera_ok": True, "pir_state": False, "uptime_ms": 100, "arm_session_id": None,
         })
     )
+    async with Esp32Client(transport=transport) as client:
+        with pytest.raises(DeviceProtocolError):
+            await client.get_status()
+
+
+@pytest.mark.parametrize("arm_session", [None, "invalid"])
+async def test_client_rejects_armed_status_without_valid_session(arm_session):
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json={
+        "mode": "AI_ACTIVE", "armed": True, "alarm_active": False,
+        "camera_ok": True, "pir_state": False, "uptime_ms": 100, "arm_session_id": arm_session,
+    }))
     async with Esp32Client(transport=transport) as client:
         with pytest.raises(DeviceProtocolError):
             await client.get_status()

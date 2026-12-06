@@ -63,16 +63,17 @@ async def test_live_device_workflow(device_key, monkeypatch):
             assert jpeg_size(image) == (640, 480)
             print(f"Device health={health.model_dump_json()} initial={initial.model_dump_json()} JPEG={len(image)}B 640x480")
 
-            assert (await device.send_control("ARM")).armed
+            armed = await device.send_control("ARM")
+            assert armed.armed and armed.arm_session_id is not None
             started = monotonic()
             assert (await device.send_heartbeat()).ok
             assert (await device.get_status()).mode == "AI_ACTIVE"
             event_id = str(uuid4())
-            assert (await device.send_control("TRIGGER_ALARM", event_id)).alarm_active
+            assert (await device.send_control("TRIGGER_ALARM", event_id, arm_session_id=armed.arm_session_id)).alarm_active
             assert (await device.get_status()).alarm_active
             silenced = await device.send_control("SILENCE")
             assert silenced.armed and not silenced.alarm_active
-            assert not (await device.send_control("TRIGGER_ALARM", event_id)).alarm_active
+            assert not (await device.send_control("TRIGGER_ALARM", event_id, arm_session_id=armed.arm_session_id)).alarm_active
             print("ARM, heartbeat, TRIGGER_ALARM, SILENCE and duplicate event verified")
 
             await asyncio.sleep(max(0.0, 14.0 - (monotonic() - started)))

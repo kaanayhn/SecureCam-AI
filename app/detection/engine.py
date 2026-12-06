@@ -1,3 +1,5 @@
+import asyncio
+from contextlib import suppress
 from dataclasses import dataclass
 from time import perf_counter
 
@@ -45,15 +47,50 @@ class AIEngine:
         self._policy = policy if policy is not None else ViolationPolicy(settings)
         self._busy = False
 
-    async def process_next(self) -> FrameResult:
+    @property
+    def source(self) -> CameraSource:
+        return self._source
+
+    def reset_event_tracking(self, *, preserve_cooldown: bool = False) -> None:
+        if preserve_cooldown:
+            self._policy.reset()
+        else:
+            self._policy.reset_session()
+
+    def start_event_cooldown(self) -> None:
+        self._policy.start_cooldown()
+
+    async def process_next(self, *, allow_events: bool = True, defer_cooldown: bool = False) -> FrameResult:
         if self._busy:
             raise FrameError("capture", "another frame is already being processed")
         self._busy = True
         started = perf_counter()
-        stage = "capture"
         try:
-            jpeg = await self._source.get_snapshot()
-            stage = "decode"
+            try:
+                jpeg = await self._source.get_snapshot()
+            except Exception as exc:
+                self._policy.reset()
+                raise FrameError("capture", str(exc)) from exc
+            worker = asyncio.create_task(asyncio.to_thread(
+                self._process_jpeg, jpeg, allow_events, started, defer_cooldown,
+            ))
+            try:
+                return await asyncio.shield(worker)
+            except asyncio.CancelledError:
+                with suppress(Exception):
+                    await worker
+                raise
+        except asyncio.CancelledError:
+            self._policy.reset()
+            raise
+        finally:
+            self._busy = False
+
+    def _process_jpeg(
+        self, jpeg: bytes, allow_events: bool, started: float, defer_cooldown: bool,
+    ) -> FrameResult:
+        stage = "decode"
+        try:
             frame = decode_jpeg(jpeg)
             height, width = frame.shape[:2]
 
@@ -69,7 +106,7 @@ class AIEngine:
             detections = tuple(d for d in raw_detections if d.confidence >= self._confidence)
             stage = "zone policy"
             people = self._policy.people_in_zone(detections, self._zone, width, height)
-            event = self._policy.observe(people)
+            event = self._policy.observe(people if allow_events else (), defer_cooldown=defer_cooldown)
 
             stage = "annotation"
             marked = encode_jpeg(annotate(frame, self._zone, detections, incident=event is not None))
@@ -86,5 +123,3 @@ class AIEngine:
         except Exception as exc:
             self._policy.reset()
             raise FrameError(stage, str(exc)) from exc
-        finally:
-            self._busy = False
