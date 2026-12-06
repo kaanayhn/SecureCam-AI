@@ -4,6 +4,9 @@ ESP32-S3 ve yapay zekâ destekli güvenlik kamerası prototipi. Yerel kontrol pa
 
 - [Teknik geliştirme rehberi](docs/SecureCam_AI_Gelistirme_Plani.md)
 - [İlerleme ve test sonuçları](docs/PROGRESS.md)
+- [Firmware ve Windows native testleri](firmware/README.md)
+- [Güncel cihaz API sözleşmesi](docs/DEVICE_API.md)
+- [Pin ve donanım doğrulama durumu](docs/PINOUT.md)
 
 ## Windows kurulumu
 
@@ -234,3 +237,10 @@ Temizleme başlangıçta, olay işlendikten sonra ve dahili servis çağrısıyl
 ```
 
 Tam test çalıştırması 8000 ve 8001 portlarının boş olmasını gerektirir. Canlı testler Uvicorn'u kendi başlatıp kapatır, heartbeat düşüşünü gerçek zamanla ölçer ve geçici SQLite dosyasını yeniden açarak olay ile fotoğrafın korunduğunu doğrular.
+
+Visual Studio C++ x64 araçları kuruluysa donanımdan bağımsız C++ testlerini ve cihaz davranışı karşılaştırmasını proje kökünden çalıştırın.
+
+```powershell
+powershell.exe -NoProfile -File .\firmware\test-native.ps1
+.\.venv\Scripts\python.exe -m firmware.test.compare_simulator .\firmware\.pio\build\native\program.exe
+```

@@ -1,0 +1,36 @@
+[CmdletBinding()]
+param(
+    [switch]$BuildOnly,
+    [string]$BuildDirectory
+)
+
+$ErrorActionPreference = 'Stop'
+if (-not $BuildDirectory) {
+    $BuildDirectory = Join-Path $PSScriptRoot '.pio\build\native'
+}
+if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue) -or $env:VSCMD_ARG_TGT_ARCH -ne 'x64') {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+    if (-not (Test-Path -LiteralPath $vswhere)) { throw 'Visual Studio C++ x64 tools were not found.' }
+    $visualStudio = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    if ($LASTEXITCODE -ne 0 -or -not $visualStudio) { throw 'Visual Studio C++ x64 tools were not found.' }
+    Import-Module (Join-Path $visualStudio 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
+    Enter-VsDevShell -VsInstallPath $visualStudio -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+}
+
+$build = (New-Item -ItemType Directory -Path $BuildDirectory -Force).FullName
+$include = Join-Path $PSScriptRoot 'include'
+$state = Join-Path $PSScriptRoot 'src\core\device_state.cpp'
+$history = Join-Path $PSScriptRoot 'src\core\event_history.cpp'
+$test = Join-Path $PSScriptRoot 'test\test_core\test_main.cpp'
+Push-Location -LiteralPath $build
+try {
+    & cl.exe /std:c++17 /EHsc /W4 /WX /utf-8 "/I$include" $state $history $test /Fe:program.exe
+    $result = $LASTEXITCODE
+    if ($result -eq 0 -and -not $BuildOnly) {
+        & .\program.exe
+        $result = $LASTEXITCODE
+    }
+} finally {
+    Pop-Location
+}
+exit $result

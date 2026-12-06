@@ -166,3 +166,25 @@ Aşama 3 ve SC-003-FIX, denetlenen 33 dosyayla `cd92a7befd510d76ea2bfb82786e3939
 Computer Use tarayıcı erişim servisi kullanılamadı. Kurulu Chrome headless test modunda kullanıldı. İlk tarayıcı koşusunda polygon düğmeleri veri yüklenmeden etkinleşiyordu. Yükleme sırasında düğmeler kapatıldı ve tarayıcı senaryosu tekrar geçti.
 
 Teknik mimar Aşama 4'ü onayladı. SC-005.1 başlangıcında önceki 241 test 57,43 saniyede tekrar geçti. `pip check` ve `git diff --check` çıkış kodu 0 oldu. GitHub bağlantısı ertelenmeye devam ediyor.
+
+## 6 Aralık 2026 — SC-005.1 / Firmware temel çekirdeği
+
+Aşama 4, denetlenen 40 dosyayla `765d6952010e4c2155a25b4bdfb47d59bf91b5f0` commit'ine kaydedildi. Mesaj `feat: implement web dashboard`. Commit sonrasında çalışma ağacı temizdi.
+
+- C++17 çekirdeği ARM oturumu, heartbeat, alarm, PIR ve olay geçmişini Arduino veya donanım kütüphanesi olmadan yönetiyor. `millis()` girdisi 32 bit, hesaplanan uptime 64 bit. Zamanlama testi 15.000 ms heartbeat, 5.000 ms alarm, 10.000 ms PIR ısınması, 30.000 ms PIR cooldown ve sayaç taşmasını kapsıyor.
+- Aynı oturumun tekrar olayı alarmı yeniden başlatmıyor veya uzatmıyor. Eski ARM kimliği ve geçmişte başka oturuma ait olduğu görülen olay reddediliyor. Tam UTF-8 olay kimliğini saklayan 32 kayıtlık FIFO x64'te 16.964 bayt. Simülatördeki 1.024 kayıt aynı düzende yaklaşık 542.724 bayt tutardı. Gerçek ESP32 bellek yerleşimi doğrulanmadı.
+- PlatformIO Core 6.2.0 kurulu VS Code ortamından kullanıldı. Mevcut `espressif32` 9.0.0 ve Espressif araç zincirleri envanterde bulundu. PlatformIO Native 1.2.1, `firmware/.pio/core` içinde kuruldu. Windows derleyicisi MSVC 19.44.35229 x64, Visual Studio 2022 17.14.42. Yeni derleyici veya sistem PATH değişikliği gerekmedi.
+- [Cihaz API sözleşmesi](DEVICE_API.md) beş uç noktayı, `X-Device-Key` doğrulamasını, `arm_session_id` alanını ve `409 arm_session_mismatch` davranışını kaydediyor. [Donanım doğrulama durumu](PINOUT.md) açık pin ve kart kontrollerini listeliyor.
+
+| Kabul kriteri | Sonuç |
+| --- | --- |
+| Native C++ | PASS · `test-native.ps1` ve `platformio test -d firmware -e native -v` çıkış kodu 0. Aynı 25 test iki çalıştırmada da geçti. `/W4 /WX` ile derleme uyarısı çıkmadı. |
+| Python simülatörü ile karşılaştırma | PASS · `python -m firmware.test.compare_simulator` 44 zaman damgalı adımda mod, ARM oturumu, alarm, PIR ve komut sonucu eşleşmesini doğruladı. Kamera başlangıç değeri ve FIFO kapasitesi belgelenen farklılıklar. |
+| Python regresyonu | PASS · Son `pytest -q` çıkış 0, 241 test, 56,98 sn. `pip check` çıkış 0. |
+| Git ve sır denetimi | PASS · Staging alanı boş. Gerçek `secrets.h`, `.env`, `.pio`, model, DB ve fotoğraflar Git dışında. İki teknik rehber commit ile aynı. 8000 ve 8001'de dinleyici kalmadı. |
+| ESP32 build, flash ve fiziksel sürücüler | BLOCKED · Kart, OV3660, pinler, besleme, PIR ve buzzer doğrulaması bekliyor. |
+| Cihaz HTTP, Wi-Fi, Telegram ve ESP32 UUID kaynağı | BLOCKED · Fiziksel entegrasyon bu görevin kapsamı dışında. |
+
+İlk PlatformIO listelemesi Windows kod sayfası hatası verdi. `PYTHONIOENCODING=utf-8` ile listeleme geçti. Native paketinin kısıtlı ağdan ilk indirmesi başarısız oldu. İzinli yeniden deneme paketi Git dışında kurdu ve testleri geçti. Windows PowerShell'de varsayılan derleme dizini betik gövdesinde çözüldü. İlk Python regresyonunda pytest, PlatformIO test adaptörünü uygulama ortamında yüklemeye çalıştı. Adaptörün içe aktarımı PlatformIO'ya sınırlandı ve 241 test yeniden geçti.
+
+Teknik mimar SC-005.1'i onayladı. SC-005.2 başlangıcında 25 C++ testi hem doğrudan MSVC hem PlatformIO Native üzerinden tekrar geçti, simülatör karşılaştırması 44 adımda eşleşti ve 241 Python testi 57,26 saniyede tekrar geçti. `pip check` ve `git diff --check` çıkış kodu 0 oldu.
