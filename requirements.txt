@@ -4,3 +4,8 @@ httpx==0.29.0
 pytest==9.2.0
 Pillow==13.0.0
 pydantic==2.14.4
+torch==2.10.0
+torchvision==0.25.0
+ultralytics==8.4.220
+opencv-python==4.13.0.92
+numpy==2.2.6

@@ -1,7 +1,7 @@
 from io import BytesIO
 from typing import Protocol
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, JpegImagePlugin
 
 
 class InvalidJPEG(ValueError):
@@ -10,10 +10,15 @@ class InvalidJPEG(ValueError):
 
 def jpeg_size(data: bytes) -> tuple[int, int]:
     try:
-        with Image.open(BytesIO(data), formats=["JPEG"]) as image:
+        # Use the JPEG decoder directly so general image-opening hooks cannot
+        # fall back to other formats or try to install additional decoders.
+        with JpegImagePlugin.JpegImageFile(BytesIO(data)) as image:
+            limit = Image.MAX_IMAGE_PIXELS
+            if limit is not None and image.width * image.height > limit:
+                raise Image.DecompressionBombError("JPEG exceeds Pillow's pixel limit")
             image.load()
             return image.size
-    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as exc:
         raise InvalidJPEG("Camera response is not a readable JPEG") from exc
 
 

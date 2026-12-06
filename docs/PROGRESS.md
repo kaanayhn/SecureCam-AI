@@ -60,3 +60,41 @@ Aşama 0, `e9a5c828e09d061f2da0ca666862d9edcca8df32` commit'iyle teknik mimar ta
 | GitHub bağlantısı | BLOCKED | Kullanıcı kararıyla ertelendi. |
 
 Teknik mimar Aşama 1'i onayladı. SC-002 başlangıcında Python 3.11.9 ile 56 test yeniden geçti ve `pip check` bağımlılık sorunu bildirmedi. Webcam donanım entegrasyonu Aşama 2 kapsamındadır.
+
+## 6 Aralık 2026 — SC-002 / Aşama 2
+
+Aşama 1, önceki aşamanın 17 doğrulanmış dosyasıyla `73302713dd206f777f629a72cdc793a6faee5083` commit'ine kaydedildi. Mesaj `feat: implement ESP32 device simulator`. Commit sonrasında çalışma ağacı temizdi.
+
+- Kamera kaynakları mevcut JPEG arayüzünü kullanıyor. OpenCV, kareyi BGR olarak çözüyor. Motor YOLO11n çıktısını sınıf ve güven eşiğine göre filtreliyor, polygonun içini ve sınırını test ediyor, 3 ardışık kare ile 30 saniyelik cooldown uyguluyor ve görüntünün ayrı bir kopyasını işaretliyor. Cooldown içindeki kareler sonraki doğrulamaya sayılmıyor.
+- Model `storage/models/yolo11n.pt` yolunda. SHA-256 `0ebbc80d4a7680d14987a577cd21342b65ecfd94632bd9a8da63ae6417644ee1`. Python 3.11.9, PyTorch `2.10.0+cu128`, torchvision `0.25.0+cu128`, Ultralytics `8.4.220`, OpenCV `4.13.0.92`, NumPy `2.2.6` ve Pillow `13.0.0` doğrulandı. [Resmi YOLO11 ağırlıkları](https://github.com/ultralytics/assets/releases/tag/v8.3.0)
+- NVIDIA RTX 4060 Laptop GPU, 8188 MiB, sürücü 621.47. Sürücünün bildirdiği CUDA sürümü 13.5, PyTorch çalışma zamanı 12.8. `torch.cuda.is_available()` sonucu `True`. `cuda:0` üzerindeki küçük tensor işlemi `14` döndürdü. Demo `auto` ile `cuda:0` seçti ve modelin gerçek cihazı `cuda:0` olarak kaydedildi.
+
+### Gerçek model ve performans
+
+Ölçüm 512×512 insan görüntüsünde, giriş görüntüsü bellekte hazırken yapıldı. İlk inference ve bir ek ısınma karesinden sonra cihaz başına 10 kare ölçüldü. Motor kare süresi JPEG çözme, inference, bölge kararı ve işaretli JPEG kodlamasını içerir. Demo bekleme süresi ortalamaya dahil değildir. [NASA insan örneği](https://scikit-image.org/docs/stable/api/skimage.data.html#skimage.data.astronaut) · [CC0 kedi örneği](https://scikit-image.org/docs/stable/api/skimage.data.html#skimage.data.cat)
+
+| Gerçek cihaz | Model yükleme | İlk inference / kare | Ek ısınma inference / kare | Ortalama inference / kare | Ölçülen kare süresine göre kapasite |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `cpu` | 196,21 ms | 1603,10 / 1609,46 ms | 52,81 / 59,64 ms | 48,46 / 54,34 ms | 18,40 kare/sn |
+| `cuda:0` | 51,92 ms | 552,84 / 557,77 ms | 10,45 / 14,32 ms | 16,16 / 21,33 ms | 46,89 kare/sn |
+
+İlk kare her iki cihazda 500 ms'yi aştı. Isınma sonrasında ölçülen ortalamalar 2 FPS için gereken 500 ms kare bütçesinin altında. 640×480 simülatör JPEG'iyle gerçek HTTP üzerinden GPU'da 5 kare ortalaması **33,74 ms** oldu.
+
+- İnsan güveni CPU'da **0,8988**, GPU'da **0,8989**. Varsayılan bölgenin dışında kaldı. Kedi görüntüsünde GPU sonucu **0,8585** ve üç karede olay üretilmedi.
+- Gerçek HTTP akışında geçerli JPEG, sıfır tespit ve sıfır olay doğrulandı. Bozuk JPEG `InvalidJPEG`, kamera arızası HTTP 503 kaynaklı `DeviceHTTPError` olarak raporlandı. Sıfırlamadan sonra görüntü alımı geri geldi. Simülatör kapanınca offline hatası doğrulandı. Uvicorn prosesleri kapandı ve iki portta dinleyici kalmadı.
+- İşaretli örnekler `storage/ai-smoke/run-20261206-161637/` altında. `person-cpu.jpg`, `person-cuda-0.jpg`, `cat.jpg`, `simulator.jpg` ve normal demo komutundan `demo-auto.jpg` üretildi. Model ve test görüntüleri Git dışında.
+- İlk canlı testte Ultralytics'in genel Pillow görüntü açma kancası, bozuk JPEG'i HEIF yükleme yoluna yönlendirdi. JPEG doğrulayıcı doğrudan Pillow JPEG çözücüsüne geçirildi ve otomatik ek paket kurulumu varsayılan olarak kapatıldı. Regresyon testi ve gerçek HTTP testi tekrar geçti.
+
+### Kabul durumu
+
+| Kriter | Sonuç |
+| --- | --- |
+| Otomatik testler | PASS · `pytest -v` ile 121 test, 19,64 sn, çıkış kodu 0. Aşama 0–1'in 56 testi dahil. |
+| Paket ve Git doğrulaması | PASS · `pip check`, sabit sürüm eşleşmeleri, `git diff --check` ve kritik dışlama yolları. |
+| Polygon, sınıf filtresi, ardışıklık ve cooldown | PASS · Kontrollü saat ve deterministik tespitler. |
+| CPU/GPU gerçek inference, insan ve hayvan | PASS · İnsanda iki cihaz, kedide GPU. Köpek kararı deterministik testte doğrulandı. |
+| Gerçek HTTP simülatör ve PC sağlık uç noktası | PASS · AI entegrasyonu gerçek Uvicorn üzerinden doğrulandı. Ayrı sağlık testi Torch, Ultralytics ve OpenCV import edilmeden HTTP 200 aldı. |
+| Webcam ve fiziksel ESP32 | BLOCKED · Webcam açma, okuma, hata ve serbest bırakma mock testlerinde geçti. Fiziksel webcam ve ESP32 doğrulaması bekliyor. |
+| GitHub ve Aşama 3 | BLOCKED · GitHub kullanıcı kararıyla ertelendi. Olay kaydı, arşiv, alarm, Telegram ve sağlıklı heartbeat entegrasyonu Aşama 3 onayı bekliyor. |
+
+Aşama 2 teknik mimar tarafından onaylandı. SC-003 başlangıcında önceki 121 test yeniden geçti ve `pip check` bağımlılık sorunu bildirmedi.
