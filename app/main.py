@@ -22,7 +22,14 @@ def create_app(
     *, credentials: WebCredentials | None = None, backend: BackendSettings | None = None,
     ai: AISettings | None = None, target: DeviceSettings | None = None, enabled: bool | None = None,
     detector=None, sender=None, demo: bool = False, auth_clock=None, device_transport=None,
+    webcam_demo: bool = False,
 ) -> FastAPI:
+    if webcam_demo and (
+        not demo or enabled is not True or backend is None or backend.camera_source != "webcam"
+        or target is not None or device_transport is not None or sender is not None
+    ):
+        raise ValueError("Webcam demo requires its private simulator configuration")
+
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         auth_options = {"clock": auth_clock} if auth_clock is not None else {}
@@ -31,17 +38,27 @@ def create_app(
         active = ai_enabled() if enabled is None else enabled
         application.state.ai_enabled = active
         application.state.ai_state = "starting" if active else "off"
+        application.state.webcam_open_failed = False
         telegram = TelegramSettings.from_env()
-        application.state.telegram_state = "test" if sender else (
+        application.state.telegram_state = "test" if sender or webcam_demo else (
             "configured" if telegram.token and telegram.chat_id else "unconfigured"
         )
         if not active and not application.state.web_auth.configured:
             yield
             return
 
-        options, defaults, device_settings = backend or BackendSettings.from_env(), ai or AISettings.from_env(), target or DeviceSettings.from_env()
+        options, defaults = backend or BackendSettings.from_env(), ai or AISettings.from_env()
+        if active and options.camera_source == "webcam" and not webcam_demo:
+            raise ValueError("Web panel webcam requires explicit webcam demo mode")
+        device_settings = None if webcam_demo else target or DeviceSettings.from_env()
         stopping = asyncio.Event()
         async with AsyncExitStack() as resources:
+            simulator = None
+            if webcam_demo:
+                from simulator.webcam_demo import WebcamSimulator
+
+                simulator = WebcamSimulator()
+                await resources.enter_async_context(simulator.lifespan())
             if application.state.web_auth.configured:
                 from app.database.repository import Repository
                 from app.database.session import Database
@@ -52,17 +69,21 @@ def create_app(
                 repo = Repository(database)
                 saved_ai, zone = await asyncio.to_thread(repo.load_ai, defaults)
                 saved_retention = await asyncio.to_thread(repo.load_retention, options)
-                client = await resources.enter_async_context(Esp32Client(device_settings, transport=device_transport))
+                client = await resources.enter_async_context(
+                    simulator.client() if simulator else Esp32Client(device_settings, transport=device_transport)
+                )
                 application.state.panel = settings_api.Panel(
                     repo, SnapshotStore(options.storage_dir), client, saved_ai, zone, saved_retention,
                 )
 
             async def run_ai() -> None:
+                from app.camera.frames import CameraError
                 from app.security.runtime import open_runtime
 
                 try:
                     async with open_runtime(
                         options, ai=defaults, detector=detector, sender=sender, device_settings=device_settings,
+                        webcam_simulator=simulator,
                     ) as (runtime, _):
                         if stopping.is_set():
                             return
@@ -77,6 +98,8 @@ def create_app(
                         runtime.start()
                         await runtime.wait()
                 except Exception as exc:
+                    if webcam_demo and isinstance(exc, CameraError):
+                        application.state.webcam_open_failed = True
                     logger.error("AI runtime stopped (%s)", type(exc).__name__)
                     application.state.ai_state = "error"
                 finally:
@@ -99,6 +122,8 @@ def create_app(
         title="SecureCam AI", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None,
     )
     application.state.demo = demo
+    application.state.webcam_demo = webcam_demo
+    application.state.webcam_open_failed = False
     application.state.web_auth = None
     application.state.panel = None
     application.state.ai_runtime = None

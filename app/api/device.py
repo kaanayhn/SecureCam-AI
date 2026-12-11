@@ -49,11 +49,22 @@ async def status(request: Request):
         raise HTTPException(error.status_code, {
             "message": error.detail, "online": False, "device": None, **signals(request),
         }) from exc
+    if request.app.state.webcam_demo:
+        runtime = request.app.state.ai_runtime
+        response = response.model_copy(update={"camera_ok": runtime is not None and runtime.webcam_snapshot() is not None})
     return {"online": True, "device": response, **signals(request)}
 
 
 @router.get("/snapshot")
 async def snapshot(request: Request):
+    if request.app.state.webcam_demo:
+        runtime = request.app.state.ai_runtime
+        image = runtime.webcam_snapshot() if runtime is not None else None
+        if image is None:
+            if request.app.state.webcam_open_failed:
+                raise HTTPException(503, "Webcam açılamadı. Windows kamera izinlerini ve kamerayı kullanan uygulamaları kontrol edin.")
+            raise HTTPException(503, "Güncel webcam görüntüsü yok. AI ve kamera durumunu kontrol edin.")
+        return Response(image, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
     try:
         image = await request.app.state.panel.device.get_snapshot()
     except (DeviceError, InvalidJPEG) as exc:

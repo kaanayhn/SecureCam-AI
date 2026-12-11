@@ -27,7 +27,8 @@
     <main class="workspace" id="main">
       <header class="page-header">
         <h1>{{ title }}</h1>
-        {% if demo %}<span class="demo-indicator">Simülatör demosu</span>{% endif %}
+        {% if webcam_demo %}<span class="demo-indicator">Webcam Demo — Sanal ESP32</span>
+        {% elif demo %}<span class="demo-indicator">Simülatör demosu</span>{% endif %}
       </header>
       {% block content %}{% endblock %}
     </main>

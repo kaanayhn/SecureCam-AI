@@ -23,7 +23,9 @@ function showStatus(data) {
   id("connection-note").hidden = online;
   if (!online) {
     feedback(id("connection-note"), data.message || "ESP32 ile bağlantı kurulamıyor.", "warning");
-    if (objectUrl) feedback(id("snapshot-note"), "Gösterilen fotoğraf önceki çekime ait.", "warning");
+  }
+  if (objectUrl && (!online || state?.camera_ok === false)) {
+    feedback(id("snapshot-note"), "Gösterilen fotoğraf önceki çekime ait.", "warning");
   }
   setButtons();
 }

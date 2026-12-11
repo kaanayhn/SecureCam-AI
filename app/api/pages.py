@@ -17,7 +17,8 @@ router = APIRouter()
 def page(request, name, *, session=None, title=None, status=200, **context):
     return TEMPLATES.TemplateResponse(
         request, f"{name}.html",
-        {"page": name, "title": title, "session": session, "demo": request.app.state.demo, **context},
+        {"page": name, "title": title, "session": session, "demo": request.app.state.demo,
+         "webcam_demo": request.app.state.webcam_demo, **context},
         status_code=status,
     )
 

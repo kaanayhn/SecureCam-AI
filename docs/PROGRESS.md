@@ -210,3 +210,15 @@ SC-005.1, denetlenen 19 dosyayla `2e4d21fc9f41705eae900e3a7f8dc71337c76a2e` comm
 İlk MSVC derlemesinde `std::future` içindeki JPEG yanıtının taşınarak atanması derlenmedi. `JpegLease` taşıma ataması, varsa önceki tamponu iade edecek şekilde eklendi. İki ayrı kaynakla tamponların birer kez iade edilmesi ve eşzamanlı çekim test edildi. MSVC ile PlatformIO Native tekrar geçti.
 
 Teknik mimar SC-005.2'yi onayladı. SC-005-WEBCAM başlangıcında 43 native C++ testi, 44 adımlık simülatör karşılaştırması, 13 cihaz API yanıtı, 241 Python testi, bağımlılık ve Git denetimi tekrar geçti.
+
+## 11 Aralık 2026 — SC-005-WEBCAM
+
+SC-005.2, denetlenen 18 dosyayla `c568c1d0b95f3117a63f501368ca466f0045cbc3` commit'ine kaydedildi. Mesaj `feat: implement firmware API and integration interfaces`. Commit sonrasında çalışma ağacı temizdi.
+
+- `start.ps1 -Demo -Webcam -OpenBrowser` seçeneği mevcut OpenCV kamerasını ve yerel YOLO11n modelini `auto` cihaz seçimiyle kullanıyor. Tek kamera sahibi, panelin fotoğraf ve bölge alanına son güncel ham JPEG'i sağlıyor. Kamera hatasında veya kare yaşlandığında fotoğraf isteği `503` alıyor.
+- Webcam heartbeat ve alarm komutları yalnız aynı süreçteki ASGI simülatörüne gidiyor. Demo gerçek cihaz adresinden ve Telegram kimlik bilgilerinden bağımsız. Fake Telegram kullanılıyor. Olay veritabanı ve işaretli JPEG her çalışma için ayrı, Git dışında.
+- **PASS** · Son `pytest -q` 245 test, 72,58 saniye, çıkış 0. Dört yeni test kaynak seçimi, yerel alarm ve olay, anahtar hedef izolasyonu, kamera açma/okuma hataları, eski kare ve kapanış senaryolarını kapsıyor. PlatformIO Native 43 test, çıkış 0. `pip check`, `git diff --check` ve sır denetimi geçti. 8000 ve 8001'de dinleyici kalmadı.
+- **PASS** · Ayrı uçtan uca koşuda OpenCV'nin aygıt girdisine 512×512 test görüntüsü verildi. Gerçek YOLO11n `cuda:0` kullandı. Panel fotoğrafı, işaretli olay JPEG'i, sanal alarm `APPLIED` ve fake bildirim doğrulandı. Bu koşu fiziksel webcam kullanmadı.
+- **Kullanıcı doğrulaması bekliyor** · Gerçek laptop kamerası ve tarayıcı akışı. [Başlatma, manuel test ve kapatma adımları](../README.md#laptop-kamerasıyla-panel-demosu)
+
+Kullanıcı fiziksel laptop kamerasıyla manuel panel testini gerçekleştirdi ve sistemin çalıştığını doğruladı. Teknik mimar SC-005.2 ve SC-005-WEBCAM'i onayladı. SC-005.3 başlangıcında 245 Python ve 43 native C++ testi yeniden geçti. Fiziksel ESP32 parçaları teslim alındı. Kart incelemesi ve bağlantı henüz yapılmadı.

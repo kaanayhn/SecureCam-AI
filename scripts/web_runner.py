@@ -3,6 +3,7 @@ import asyncio
 import os
 import webbrowser
 from contextlib import ExitStack, contextmanager
+from dataclasses import replace
 from pathlib import Path
 from secrets import token_urlsafe
 from socket import AF_INET, SOCK_STREAM, socket
@@ -13,7 +14,7 @@ import httpx
 import uvicorn
 from dotenv import load_dotenv
 
-from app.config import BackendSettings, DeviceSettings
+from app.config import AISettings, BackendSettings, DeviceSettings
 from app.main import create_app
 from app.security.auth import WebAuth, WebCredentials
 from app.security.lease import runtime_lease
@@ -39,7 +40,19 @@ def listener(stack: ExitStack, port: int):
     return bound
 
 
-async def serve(demo: bool, open_browser: bool, generation: UUID) -> None:
+def webcam_options(generation: UUID) -> dict:
+    storage = ROOT / "storage" / "web-demo" / str(generation)
+    return {
+        "demo": True, "webcam_demo": True, "enabled": True,
+        "ai": replace(AISettings.from_env(), model="yolo11n.pt", device="auto"),
+        "backend": BackendSettings(
+            database_url=f"sqlite:///{(storage / 'securecam.db').as_posix()}",
+            storage_dir=storage, camera_source="webcam",
+        ),
+    }
+
+
+async def serve(demo: bool, open_browser: bool, generation: UUID, *, webcam: bool = False) -> None:
     credentials = WebCredentials.from_env()
     if not WebAuth(credentials).configured:
         raise ValueError("Önce create_web_credentials betiğiyle web kimlik bilgilerini oluşturun.")
@@ -49,7 +62,10 @@ async def serve(demo: bool, open_browser: bool, generation: UUID) -> None:
         servers = []
         application_options = {"credentials": credentials}
         probes = [(f"{PANEL_URL}/api/health", {})]
-        if demo:
+        if webcam:
+            application_options.update(webcam_options(generation))
+            storage = application_options["backend"].storage_dir
+        elif demo:
             from app.telegram.sender import FakeTelegram
             from scripts.backend_demo import DemoDetector
             from simulator.config import SimulatorSettings
@@ -88,7 +104,9 @@ async def serve(demo: bool, open_browser: bool, generation: UUID) -> None:
                     if health.status_code != 200:
                         raise RuntimeError("Başlangıç sağlık denetimi başarısız.")
             print(f"SecureCam AI: {PANEL_URL}", flush=True)
-            if demo:
+            if webcam:
+                print(f"Webcam Demo — Sanal ESP32 · geçici arşiv: {storage}", flush=True)
+            elif demo:
                 print(f"Simülatör demosu · geçici arşiv: {storage}", flush=True)
             print("Durdurmak için Ctrl+C veya ikinci terminalde scripts/stop.ps1.", flush=True)
             if open_browser:
@@ -132,9 +150,12 @@ def request_stop() -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="SecureCam AI yerel panel başlatıcısı")
     parser.add_argument("--demo", action="store_true")
+    parser.add_argument("--webcam", action="store_true")
     parser.add_argument("--open-browser", action="store_true")
     parser.add_argument("--stop", action="store_true")
     args = parser.parse_args()
+    if args.webcam and (not args.demo or args.stop):
+        parser.error("--webcam requires --demo and cannot be used with --stop")
     if args.stop:
         return request_stop()
     load_dotenv(ROOT / ".env", override=False, interpolate=False, encoding="utf-8-sig")
@@ -145,7 +166,7 @@ def main() -> int:
             temporary.write_text(str(generation), encoding="ascii")
             os.replace(temporary, ACTIVE)
             try:
-                asyncio.run(serve(args.demo, args.open_browser, generation))
+                asyncio.run(serve(args.demo, args.open_browser, generation, webcam=args.webcam))
             finally:
                 ACTIVE.unlink(missing_ok=True)
     except KeyboardInterrupt:

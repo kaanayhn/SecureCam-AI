@@ -83,6 +83,24 @@ Gerçek cihazla çalışmak için `.env` içinde `DEVICE_BASE_URL` ve `DEVICE_AP
 
 Tarayıcı oturumları sunucu tarafında tutulur ve sekiz saat sonra sona erer. Başarılı giriş oturum kimliğini yeniler. Çıkış eski kimliği geçersiz kılar. Çerezler HttpOnly, SameSite=Lax ve HTTPS isteklerinde Secure kullanır. Giriş, çıkış ve değişiklik API’leri oturuma bağlı CSRF kontrolünden geçer. `/api/health` bağımsız sağlık denetimidir. [OWASP oturum rehberi](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) · [OWASP CSRF rehberi](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)
 
+## Laptop kamerasıyla panel demosu
+
+Mevcut web hesabınızla giriş yapın ve yerel `storage/models/yolo11n.pt` dosyasının hazır olduğunu doğrulayın. İlk kez giriş yapacaksanız yukarıdaki web kimlik bilgisi oluşturma komutunu kullanın. Kamera seçimi gerektiğinde aynı PowerShell oturumunda `$env:WEBCAM_INDEX = '1'` gibi bir değer ayarlayabilirsiniz. Varsayılan indeks 0'dır.
+
+```powershell
+.\scripts\start.ps1 -Demo -Webcam -OpenBrowser
+```
+
+Panel `http://127.0.0.1:8000` adresinde **Webcam Demo — Sanal ESP32** ibaresini gösterir. Tek OpenCV kamera kaynağından alınan kareler YOLO11n ile işlenir. `AI_DEVICE=auto` uygun olduğunda CUDA'yı, aksi durumda CPU'yu seçer. Fotoğraf Çek ve Güvenlik Bölgesi aynı son geçerli kareyi kullanır. Eski veya hatalı kare isteklerine hata döner. Confidence, polygon, ardışık kare ve cooldown kuralları aynıdır. Sanal ESP32 aynı süreçtedir ve 8001 portuna ihtiyaç duymaz. Heartbeat ve alarm bu simülatöre gider. Telegram test göndericisi kullanılır. Her çalışmanın SQLite ve olay fotoğrafları Git dışında `storage/web-demo/<oturum>/` altında saklanır.
+
+1. Windows kamera izinlerini kontrol edin ve kamerayı kullanan diğer uygulamaları kapatın.
+2. Giriş yapın. AI sağlıklı ve sanal cihaz `AI_ACTIVE` olduğunda **Fotoğraf Çek** ile laptop görüntüsünü doğrulayın.
+3. **Güvenlik Bölgesi** sayfasında fotoğrafı yükleyin ve kişinin algılanan kutusunun alt-orta noktası içine düşecek bir bölge kaydedin.
+4. **Sistemi kur** düğmesine basın. Bölge içinde birkaç kare boyunca kalın. Simülatör alarmını ve **Olay Geçmişi** altında işaretli fotoğrafı doğrulayın. **Devre dışı bırak** ile alarmı durdurun.
+5. İkinci PowerShell terminalinde `.\scripts\stop.ps1` çalıştırın veya başlatma terminalinde `Ctrl+C` kullanın. Gerekirse Windows Kamera uygulamasını açarak kaynağın serbest kaldığını kontrol edin.
+
+Kamera açılamazsa panelin fotoğraf isteği açıklamalı hata döndürür. Fiziksel webcam denemesi kullanıcı doğrulaması bekliyor.
+
 ## PC uygulamasını çalıştırma
 
 PC uygulaması 8000 portunda ayrı çalışır. `GET /api/health` için cihaz anahtarı, çalışan bir simülatör veya yüklü bir YOLO modeli gerekmez.
@@ -168,7 +186,7 @@ curl.exe --fail --location --output storage/models/yolo11n.pt https://github.com
 | `CAPTURE_FPS` | `2`. Demo kareleri seri işler. Yavaş kareler kuyruk oluşturmaz. |
 | `VIOLATION_REQUIRED_FRAMES` | `3`. Ardışık geçerli karelerde bölgede en az bir insan gerekir. |
 | `COOLDOWN_SECONDS` | `30`. Bu süre boyunca kareler birikmez. Süre bitince yeni ardışık doğrulama başlar. |
-| `WEBCAM_INDEX` | `0`. Yalnızca `--source webcam` seçilirse kamera açılır. |
+| `WEBCAM_INDEX` | `0`. Açıkça seçilen `--source webcam` veya panelin `-Demo -Webcam` modu için kullanılır. |
 
 Varsayılan normalize bölge `[[0.20,0.30],[0.80,0.30],[0.90,0.90],[0.10,0.90]]`. İnsan kutusunun alt-orta noktası bölge içinde veya sınırındaysa kare ihlal adayıdır. Kısmi kutu örtüşmesi yeterli değildir. Kedi ve köpek işaretlenebilir. Olay için bölgede insan gerekir. Ardışık kare sayısı kişi kimliği takibi yapmadan hesaplanır. Boş, bozuk veya inference hatası olan kareler sayacı sıfırlar.
 
@@ -199,7 +217,7 @@ $env:DEVICE_API_KEY = [System.Net.NetworkCredential]::new('', $secureKey).Passwo
 | Değişken | Varsayılan ve davranış |
 | --- | --- |
 | `AI_ENABLED` | `false`. Açıkken servis başına bir AI döngüsü çalışır. Aynı depolama dizini ikinci bir çalışma örneğine kilitlenir. |
-| `CAMERA_SOURCE` | `esp32`. `fixture` ve `webcam` yerel inference içindir. Bu kaynaklar cihaz heartbeat'i ve güvenlik olayı göndermez. |
+| `CAMERA_SOURCE` | `esp32`. Normal runtime'da `fixture` ve `webcam` fiziksel cihaza heartbeat veya güvenlik olayı göndermez. Panel webcam'i için `-Demo -Webcam` özel simülatör oturumu açar. |
 | `DATABASE_URL` | `sqlite:///./storage/securecam.db`. Dosya tabanlı SQLite. |
 | `HEARTBEAT_INTERVAL` | 5 sn. Kare ve inference başarılı olduğunda ve süre dolduğunda gönderilir. |
 | `AI_FRAME_MAX_AGE_SECONDS` | 5 sn. Güncellik, kare alım başlangıcından itibaren ölçülür. |

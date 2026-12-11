@@ -22,6 +22,7 @@ from app.security.health import FrameHealth
 from app.security.lease import runtime_lease
 from app.security.storage import SnapshotStore
 from app.telegram.sender import PhotoSender, TelegramSender
+from simulator.webcam_demo import WebcamSimulator, WebcamSimulatorClient
 
 
 class AIRuntime:
@@ -36,7 +37,10 @@ class AIRuntime:
         self.engine = engine
         self.settings = settings
         self.events = events
-        self._device = device if device is engine.source else None
+        # An alternate camera may drive only a simulator that owns an ASGI-only client.
+        self._device = device if device is engine.source or (
+            settings.camera_source == "webcam" and isinstance(device, WebcamSimulatorClient)
+        ) else None
         self._detector = detector
         self._clock = clock
         self._period = 1 / ai.capture_fps
@@ -50,6 +54,12 @@ class AIRuntime:
         self._frame_failed = False
         self._configuration_suspended = False
         self._configuration: tuple[AISettings, Zone, BackendSettings, bool] | None = None
+        self._webcam_frame: bytes | None = None
+
+    def webcam_snapshot(self) -> bytes | None:
+        if self.health.fresh(self._clock(), self.settings.frame_max_age):
+            return self._webcam_frame
+        return None
 
     def suspend_configuration(self) -> None:
         self._generation += 1
@@ -88,6 +98,7 @@ class AIRuntime:
             raise ValueError("Frame limit must be positive")
         self._stopping.clear()
         self.health = FrameHealth(running=True)
+        self._webcam_frame = None
         self._frame_failed = False
         self._arm_session_id = None
         self.engine.reset_event_tracking()
@@ -182,6 +193,7 @@ class AIRuntime:
         except FrameError as exc:
             self._frame_failed = True
             self.health.last_frame_at = None
+            self._webcam_frame = None
             self._generation += 1
             await self._issue(f"AI frame failed at {exc.stage}")
             return
@@ -189,6 +201,8 @@ class AIRuntime:
             return
         self._frame_failed = False
         self.health.last_frame_at = captured_at
+        if self.settings.camera_source == "webcam":
+            self._webcam_frame = result.source_jpeg
         if not self.health.fresh(self._clock(), self.settings.frame_max_age):
             self._invalidate_arming()
             await self._issue("AI frame exceeded freshness limit")
@@ -234,6 +248,7 @@ class AIRuntime:
         finally:
             self.health.running = False
             self.health.last_frame_at = None
+            self._webcam_frame = None
             if self._delivery is not None:
                 await self._delivery
                 self._delivery = None
@@ -243,7 +258,12 @@ class AIRuntime:
 async def open_runtime(
     settings: BackendSettings, *, ai: AISettings | None = None, detector: Detector | None = None,
     sender: PhotoSender | None = None, device_settings: DeviceSettings | None = None,
+    webcam_simulator: WebcamSimulator | None = None,
 ) -> AsyncIterator[tuple[AIRuntime, Repository]]:
+    if webcam_simulator is not None and (
+        settings.camera_source != "webcam" or device_settings is not None or sender is not None
+    ):
+        raise ValueError("Webcam demo requires its private simulator and test sender")
     with runtime_lease(settings.storage_dir / ".ai-runtime.lock"):
         database = await asyncio.to_thread(Database, settings.database_url)
         async with AsyncExitStack() as resources:
@@ -251,7 +271,13 @@ async def open_runtime(
             repository = Repository(database)
             options, zone = await asyncio.to_thread(repository.load_ai, ai if ai is not None else AISettings.from_env())
             settings = await asyncio.to_thread(repository.load_retention, settings)
-            if settings.camera_source == "esp32":
+            if webcam_simulator is not None:
+                from app.telegram.sender import FakeTelegram
+
+                device = await resources.enter_async_context(webcam_simulator.client())
+                source = await resources.enter_async_context(WebcamCamera(options.webcam_index).running())
+                sender = FakeTelegram()
+            elif settings.camera_source == "esp32":
                 target = device_settings if device_settings is not None else DeviceSettings.from_env()
                 if not target.api_key:
                     raise ValueError("DEVICE_API_KEY is required for the ESP32 runtime")
@@ -261,15 +287,17 @@ async def open_runtime(
                     telegram = TelegramSender(TelegramSettings.from_env())
                     resources.push_async_callback(telegram.aclose)
                     sender = telegram
-                events = EventService(repository, SnapshotStore(settings.storage_dir), device, sender)
-                await asyncio.to_thread(events.recover)
-                await asyncio.to_thread(events.cleanup, settings)
             else:
-                device = events = None
+                device = None
                 source = (
                     resources.enter_context(WebcamCamera(options.webcam_index))
                     if settings.camera_source == "webcam" else FixtureCamera()
                 )
+            events = None
+            if device is not None:
+                events = EventService(repository, SnapshotStore(settings.storage_dir), device, sender)
+                await asyncio.to_thread(events.recover)
+                await asyncio.to_thread(events.cleanup, settings)
             model = detector if detector is not None else await asyncio.to_thread(YoloDetector, options)
             runtime = AIRuntime(
                 AIEngine(source, model, zone, options), settings, options, device=device, events=events, detector=model,

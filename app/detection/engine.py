@@ -28,6 +28,7 @@ class FrameResult:
     annotated_jpeg: bytes
     inference_seconds: float
     processing_seconds: float
+    source_jpeg: bytes
 
 
 class AIEngine:
@@ -126,6 +127,7 @@ class AIEngine:
                 annotated_jpeg=marked,
                 inference_seconds=inference_seconds,
                 processing_seconds=perf_counter() - started,
+                source_jpeg=jpeg,
             )
         except Exception as exc:
             self._policy.reset()

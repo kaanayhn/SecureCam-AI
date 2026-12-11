@@ -1,5 +1,6 @@
 param(
     [switch]$Demo,
+    [switch]$Webcam,
     [switch]$OpenBrowser
 )
 
@@ -10,6 +11,7 @@ if (!(Test-Path -LiteralPath $python -PathType Leaf)) {
 }
 $runnerArgs = @('-m', 'scripts.web_runner')
 if ($Demo) { $runnerArgs += '--demo' }
+if ($Webcam) { $runnerArgs += '--webcam' }
 if ($OpenBrowser) { $runnerArgs += '--open-browser' }
 Push-Location -LiteralPath $root
 try {
