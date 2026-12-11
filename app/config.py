@@ -1,8 +1,11 @@
+import re
 from dataclasses import dataclass, field
 from math import isfinite
 from os import getenv
 from pathlib import Path
 from typing import Literal
+
+from dotenv import dotenv_values
 
 DevicePreference = Literal["auto", "cpu", "cuda:0"]
 
@@ -64,6 +67,22 @@ class TelegramSettings:
     token: str = field(default="", repr=False)
     chat_id: str = field(default="", repr=False)
     user_id: str = field(default="", repr=False)
+
+    @property
+    def valid_bot_token(self) -> bool:
+        return re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", self.token) is not None
+
+    @property
+    def private_destination(self) -> bool:
+        chat = re.fullmatch(r"[1-9][0-9]{0,15}", self.chat_id)
+        return bool(chat and self.chat_id == self.user_id and int(self.chat_id) < 2**52)
+
+    @classmethod
+    def from_file(cls, path: Path) -> "TelegramSettings":
+        values = dotenv_values(path, interpolate=False, encoding="utf-8-sig")
+        return cls(*(values.get(key) or "" for key in (
+            "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "TELEGRAM_USER_ID",
+        )))
 
     @classmethod
     def from_env(cls) -> "TelegramSettings":

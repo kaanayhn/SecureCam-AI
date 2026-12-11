@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from app.camera.source import jpeg_size
-from app.config import AISettings, DeviceSettings
+from app.config import AISettings, DeviceSettings, TelegramSettings
 from app.main import create_app
 from scripts.backend_demo import DemoDetector
 from scripts.web_runner import webcam_options
@@ -154,3 +154,41 @@ async def test_webcam_rejects_stale_cached_frame_during_slow_read(panel, webcam,
             assert (await client.get("/api/device/snapshot")).status_code == 503
         finally:
             release_read.set()
+
+
+@pytest.mark.parametrize("accepted", [True, False])
+async def test_explicit_real_telegram_sends_only_the_marked_event_image(
+    monkeypatch, panel, webcam, web_login, page_token, accepted,
+):
+    requests = []
+
+    async def telegram_only(_transport, request):
+        assert request.url.host == "api.telegram.org" and request.url.path.endswith("/sendPhoto")
+        requests.append(await request.aread())
+        return httpx.Response(200, json={"ok": accepted, "result": {"message_id": 22}})
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", telegram_only)
+    settings = TelegramSettings("123:fixture-token", "58", "58")
+    async with panel(webcam_telegram=settings) as client:
+        assert (await web_login(client)).status_code == 303
+        dashboard = await client.get("/")
+        assert "Gerçek Telegram açık" in dashboard.text
+        headers = {"X-CSRF-Token": page_token(dashboard, meta=True)}
+        status = await until_status(client, lambda status: status["device"]["camera_ok"])
+        assert status["telegram"] == "real"
+        assert (await client.get("/api/device/snapshot")).status_code == 200
+        assert not requests
+        assert (await client.post("/api/device/control", headers=headers, json={"action": "ARM"})).status_code == 200
+        async with asyncio.timeout(5):
+            while True:
+                events = (await client.get("/api/events")).json()["items"]
+                if events and events[0]["notification_status"] in ("SENT", "FAILED"):
+                    break
+                await asyncio.sleep(.02)
+        event = events[0]
+        assert event["alarm_status"] == "APPLIED"
+        assert event["notification_status"] == ("SENT" if accepted else "FAILED")
+        assert (await client.get("/api/device/status")).json()["ai_status"] == "healthy"
+        marked = await client.get(f"/api/events/{event['id']}/image")
+        assert len(requests) == 1 and marked.content in requests[0]
+        assert all(label.encode() in requests[0] for label in ("Kişi sayısı", "Güven oranı", "Olay zamanı"))

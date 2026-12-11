@@ -1,6 +1,7 @@
 param(
     [switch]$Demo,
     [switch]$Webcam,
+    [switch]$RealTelegram,
     [switch]$OpenBrowser
 )
 
@@ -12,6 +13,7 @@ if (!(Test-Path -LiteralPath $python -PathType Leaf)) {
 $runnerArgs = @('-m', 'scripts.web_runner')
 if ($Demo) { $runnerArgs += '--demo' }
 if ($Webcam) { $runnerArgs += '--webcam' }
+if ($RealTelegram) { $runnerArgs += '--real-telegram' }
 if ($OpenBrowser) { $runnerArgs += '--open-browser' }
 Push-Location -LiteralPath $root
 try {

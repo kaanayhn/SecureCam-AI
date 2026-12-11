@@ -22,8 +22,12 @@ def create_app(
     *, credentials: WebCredentials | None = None, backend: BackendSettings | None = None,
     ai: AISettings | None = None, target: DeviceSettings | None = None, enabled: bool | None = None,
     detector=None, sender=None, demo: bool = False, auth_clock=None, device_transport=None,
-    webcam_demo: bool = False,
+    webcam_demo: bool = False, webcam_telegram: TelegramSettings | None = None,
 ) -> FastAPI:
+    if webcam_telegram is not None and (
+        not webcam_demo or not webcam_telegram.valid_bot_token or not webcam_telegram.private_destination
+    ):
+        raise ValueError("Gerçek Telegram için webcam demosu ve .env içinde doğrulanmış özel alıcı gerekir.")
     if webcam_demo and (
         not demo or enabled is not True or backend is None or backend.camera_source != "webcam"
         or target is not None or device_transport is not None or sender is not None
@@ -40,9 +44,11 @@ def create_app(
         application.state.ai_state = "starting" if active else "off"
         application.state.webcam_open_failed = False
         telegram = TelegramSettings.from_env()
-        application.state.telegram_state = "test" if sender or webcam_demo else (
+        application.state.telegram_state = "test" if sender or demo else (
             "configured" if telegram.token and telegram.chat_id else "unconfigured"
         )
+        if webcam_telegram is not None:
+            application.state.telegram_state = "real"
         if not active and not application.state.web_auth.configured:
             yield
             return
@@ -79,11 +85,14 @@ def create_app(
             async def run_ai() -> None:
                 from app.camera.frames import CameraError
                 from app.security.runtime import open_runtime
+                from app.telegram.sender import FakeTelegram
+
+                runtime_sender = FakeTelegram() if demo and not webcam_demo and sender is None else sender
 
                 try:
                     async with open_runtime(
-                        options, ai=defaults, detector=detector, sender=sender, device_settings=device_settings,
-                        webcam_simulator=simulator,
+                        options, ai=defaults, detector=detector, sender=runtime_sender, device_settings=device_settings,
+                        webcam_simulator=simulator, webcam_telegram=webcam_telegram,
                     ) as (runtime, _):
                         if stopping.is_set():
                             return
@@ -123,6 +132,7 @@ def create_app(
     )
     application.state.demo = demo
     application.state.webcam_demo = webcam_demo
+    application.state.webcam_real_telegram = webcam_telegram is not None
     application.state.webcam_open_failed = False
     application.state.web_auth = None
     application.state.panel = None

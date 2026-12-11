@@ -259,11 +259,16 @@ async def open_runtime(
     settings: BackendSettings, *, ai: AISettings | None = None, detector: Detector | None = None,
     sender: PhotoSender | None = None, device_settings: DeviceSettings | None = None,
     webcam_simulator: WebcamSimulator | None = None,
+    webcam_telegram: TelegramSettings | None = None,
 ) -> AsyncIterator[tuple[AIRuntime, Repository]]:
+    if webcam_telegram is not None and (
+        webcam_simulator is None or not webcam_telegram.valid_bot_token or not webcam_telegram.private_destination
+    ):
+        raise ValueError("Real webcam notifications require a private simulator and a valid private recipient")
     if webcam_simulator is not None and (
         settings.camera_source != "webcam" or device_settings is not None or sender is not None
     ):
-        raise ValueError("Webcam demo requires its private simulator and test sender")
+        raise ValueError("Webcam demo requires its private simulator and managed sender")
     with runtime_lease(settings.storage_dir / ".ai-runtime.lock"):
         database = await asyncio.to_thread(Database, settings.database_url)
         async with AsyncExitStack() as resources:
@@ -276,7 +281,12 @@ async def open_runtime(
 
                 device = await resources.enter_async_context(webcam_simulator.client())
                 source = await resources.enter_async_context(WebcamCamera(options.webcam_index).running())
-                sender = FakeTelegram()
+                if webcam_telegram is None:
+                    sender = FakeTelegram()
+                else:
+                    telegram = TelegramSender(webcam_telegram)
+                    resources.push_async_callback(telegram.aclose)
+                    sender = telegram
             elif settings.camera_source == "esp32":
                 target = device_settings if device_settings is not None else DeviceSettings.from_env()
                 if not target.api_key:

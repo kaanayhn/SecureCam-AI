@@ -14,7 +14,7 @@ import httpx
 import uvicorn
 from dotenv import load_dotenv
 
-from app.config import AISettings, BackendSettings, DeviceSettings
+from app.config import AISettings, BackendSettings, DeviceSettings, TelegramSettings
 from app.main import create_app
 from app.security.auth import WebAuth, WebCredentials
 from app.security.lease import runtime_lease
@@ -52,7 +52,8 @@ def webcam_options(generation: UUID) -> dict:
     }
 
 
-async def serve(demo: bool, open_browser: bool, generation: UUID, *, webcam: bool = False) -> None:
+async def serve(demo: bool, open_browser: bool, generation: UUID, *, webcam: bool = False,
+                real_telegram: bool = False) -> None:
     credentials = WebCredentials.from_env()
     if not WebAuth(credentials).configured:
         raise ValueError("Önce create_web_credentials betiğiyle web kimlik bilgilerini oluşturun.")
@@ -65,6 +66,8 @@ async def serve(demo: bool, open_browser: bool, generation: UUID, *, webcam: boo
         if webcam:
             application_options.update(webcam_options(generation))
             storage = application_options["backend"].storage_dir
+            if real_telegram:
+                application_options["webcam_telegram"] = TelegramSettings.from_file(ROOT / ".env")
         elif demo:
             from app.telegram.sender import FakeTelegram
             from scripts.backend_demo import DemoDetector
@@ -106,6 +109,8 @@ async def serve(demo: bool, open_browser: bool, generation: UUID, *, webcam: boo
             print(f"SecureCam AI: {PANEL_URL}", flush=True)
             if webcam:
                 print(f"Webcam Demo — Sanal ESP32 · geçici arşiv: {storage}", flush=True)
+                if real_telegram:
+                    print("Gerçek Telegram açık. İşaretli webcam ihlal fotoğrafları özel sohbete gönderilir.", flush=True)
             elif demo:
                 print(f"Simülatör demosu · geçici arşiv: {storage}", flush=True)
             print("Durdurmak için Ctrl+C veya ikinci terminalde scripts/stop.ps1.", flush=True)
@@ -151,11 +156,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="SecureCam AI yerel panel başlatıcısı")
     parser.add_argument("--demo", action="store_true")
     parser.add_argument("--webcam", action="store_true")
+    parser.add_argument("--real-telegram", action="store_true")
     parser.add_argument("--open-browser", action="store_true")
     parser.add_argument("--stop", action="store_true")
     args = parser.parse_args()
     if args.webcam and (not args.demo or args.stop):
         parser.error("--webcam requires --demo and cannot be used with --stop")
+    if args.real_telegram and not (args.demo and args.webcam and not args.stop):
+        parser.error("--real-telegram requires --demo --webcam and cannot be used with --stop")
     if args.stop:
         return request_stop()
     load_dotenv(ROOT / ".env", override=False, interpolate=False, encoding="utf-8-sig")
@@ -166,7 +174,8 @@ def main() -> int:
             temporary.write_text(str(generation), encoding="ascii")
             os.replace(temporary, ACTIVE)
             try:
-                asyncio.run(serve(args.demo, args.open_browser, generation, webcam=args.webcam))
+                asyncio.run(serve(args.demo, args.open_browser, generation, webcam=args.webcam,
+                                  real_telegram=args.real_telegram))
             finally:
                 ACTIVE.unlink(missing_ok=True)
     except KeyboardInterrupt:

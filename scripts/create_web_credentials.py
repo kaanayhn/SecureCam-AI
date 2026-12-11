@@ -13,14 +13,16 @@ from app.security.auth import USERNAME, hash_password
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def write_env(path: Path, values: dict[str, str]) -> None:
+def write_env(path: Path, values: dict[str, str], *, expected_content: bytes | None = None) -> None:
     if path.is_symlink():
         raise ValueError(".env sembolik bağlantı üzerinden değiştirilemez.")
     original = path.read_bytes() if path.exists() else None
-    existing = dotenv_values(path, interpolate=False) if original is not None else {}
+    if expected_content is not None and original != expected_content:
+        raise ValueError(".env işlem sırasında değişti. Yazma işlemi yapılmadı.")
+    existing = dotenv_values(path, interpolate=False, encoding="utf-8-sig") if original is not None else {}
     present = [key for key in values if existing.get(key)]
     if present:
-        raise ValueError("Mevcut web kimlik bilgileri korundu. Yazma işlemi yapılmadı.")
+        raise ValueError("Mevcut kimlik bilgileri korundu. Yazma işlemi yapılmadı.")
 
     content = original or b""
     newline = b"\r\n" if b"\r\n" in content else b"\n"

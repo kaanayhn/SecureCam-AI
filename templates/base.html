@@ -29,6 +29,9 @@
         <h1>{{ title }}</h1>
         {% if webcam_demo %}<span class="demo-indicator">Webcam Demo — Sanal ESP32</span>
         {% elif demo %}<span class="demo-indicator">Simülatör demosu</span>{% endif %}
+        {% if webcam_real_telegram %}
+        <span class="demo-indicator">Gerçek Telegram açık · İhlal fotoğrafları gönderilir</span>
+        {% endif %}
       </header>
       {% block content %}{% endblock %}
     </main>

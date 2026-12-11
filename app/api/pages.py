@@ -18,7 +18,8 @@ def page(request, name, *, session=None, title=None, status=200, **context):
     return TEMPLATES.TemplateResponse(
         request, f"{name}.html",
         {"page": name, "title": title, "session": session, "demo": request.app.state.demo,
-         "webcam_demo": request.app.state.webcam_demo, **context},
+         "webcam_demo": request.app.state.webcam_demo,
+         "webcam_real_telegram": request.app.state.webcam_real_telegram, **context},
         status_code=status,
     )
 

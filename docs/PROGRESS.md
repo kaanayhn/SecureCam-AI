@@ -222,3 +222,15 @@ SC-005.2, denetlenen 18 dosyayla `c568c1d0b95f3117a63f501368ca466f0045cbc3` comm
 - **Kullanıcı doğrulaması bekliyor** · Gerçek laptop kamerası ve tarayıcı akışı. [Başlatma, manuel test ve kapatma adımları](../README.md#laptop-kamerasıyla-panel-demosu)
 
 Kullanıcı fiziksel laptop kamerasıyla manuel panel testini gerçekleştirdi ve sistemin çalıştığını doğruladı. Teknik mimar SC-005.2 ve SC-005-WEBCAM'i onayladı. SC-005.3 başlangıcında 245 Python ve 43 native C++ testi yeniden geçti. Fiziksel ESP32 parçaları teslim alındı. Kart incelemesi ve bağlantı henüz yapılmadı.
+
+## 11 Aralık 2026 — SC-005.3 / Telegram bildirimleri
+
+SC-005-WEBCAM, denetlenen 14 dosyayla `992190c399e5567c352f25414a3b5de7dab39350` commit'ine kaydedildi. Mesaj `feat: integrate webcam demo with web dashboard`. Commit sonrasında çalışma ağacı temizdi.
+
+- **PASS** · Telegram `getMe`, HTTP 200 ve `ok=true` ile SecureCam AI botunu doğruladı. İlk `getUpdates` sonucunda aday yoktu. Kullanıcı yeniden `/start` gönderdikten sonra özel sohbet alıcısını onayladı. Chat ID ve User ID diğer ayarlar korunarak Git dışında tutulan `.env` dosyasına kaydedildi.
+- **PASS** · Onaylı özel sohbete bir test mesajı ve bir sentetik JPEG gönderildi. Telegram başarılı HTTP durumu, `ok=true` ve geçerli mesaj kimlikleri döndürdü. Kullanıcı iki içeriğin de telefona ulaştığını doğruladı.
+- **PASS** · Varsayılan webcam demosu fake göndericiyi koruyor. `-Demo -Webcam -RealTelegram` açıkça seçildiğinde gerçek bildirim etkinleşiyor ve panel aktarımı gösteriyor. Native kamera yerine kontrollü test girdisiyle yapılan mock testler, Fotoğraf Çek işleminin bildirim üretmediğini ve ihlalde yalnız işaretli JPEG'in gönderildiğini doğruladı. Başarısız gönderim AI'ı ve sanal alarmı durdurmadı. Aynı olay için bir gönderim yapıldı.
+- **PASS** · Son `pytest -q` 257 test, 72,45 saniye, çıkış 0. PlatformIO Native 43 test, çıkış 0. `pip check` ve `git diff --check` geçti. Sır denetimi 132 dosyayı kapsadı. Gerçek bot token'ı kaynakta veya staging alanında bulunmadı. `.env` ve derleme çıktıları Git dışında. 8000 ve 8001'de dinleyici kalmadı.
+- **PASS · Kullanıcı doğrulaması** · Kullanıcı gerçek webcam ile güvenlik bölgesi ihlali oluşturdu. İşaretli fotoğrafın otomatik olarak telefonuna ulaştığını ekran görüntüsüyle doğruladığını bildirdi. [Manuel doğrulama ve başlatma komutu](../README.md#telegram-bildirimli-webcam-demosu)
+
+İlk Telegram isteği kısıtlı ağ ortamında başarısız oldu. İzinli koşuda bot doğrulama ve kontrollü teslimat geçti. Kalıcı Python polling, webhook değişikliği, firmware Telegram komutu ve fiziksel ESP32 işlemi yapılmadı. Teknik mimar SC-005.3'ü onayladı.

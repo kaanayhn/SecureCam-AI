@@ -23,7 +23,7 @@ async def test_telegram_builds_multipart_validates_ok_and_does_not_log_credentia
         assert b'name="chat_id"' in body and b"fake-chat" in body
         assert f'{event.event_id}.jpg'.encode() in body and test_jpeg in body
         assert b"AI_ACTIVE" in body and b"UTC" in body
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 12}})
 
     sender = TelegramSender(credentials, transport=httpx.MockTransport(receive))
     try:
@@ -39,6 +39,8 @@ async def test_telegram_builds_multipart_validates_ok_and_does_not_log_credentia
     (httpx.Response(429, json={"ok": False}), NotificationStatus.FAILED),
     (httpx.Response(200, content=b"invalid JSON"), NotificationStatus.UNKNOWN),
     (httpx.Response(200, json={"ok": 1}), NotificationStatus.UNKNOWN),
+    (httpx.Response(200, json={"ok": True, "result": {"message_id": True}}), NotificationStatus.UNKNOWN),
+    (httpx.Response(200, json={"ok": True, "result": {}}), NotificationStatus.UNKNOWN),
 ])
 async def test_telegram_response_classification(new_violation, test_jpeg, reply, expected):
     sender = TelegramSender(
@@ -77,7 +79,7 @@ async def test_telegram_supports_send_message_without_polling():
     async def receive(request):
         assert request.url.path.endswith("/sendMessage")
         assert b"text=test" in await request.aread()
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 13}})
 
     sender = TelegramSender(TelegramSettings("fake-token", "fake-chat"), transport=httpx.MockTransport(receive))
     try:

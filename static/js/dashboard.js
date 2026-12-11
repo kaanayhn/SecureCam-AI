@@ -3,7 +3,7 @@ import { feedback, jpeg, json, timeLabel } from "./common.js";
 const id = (name) => document.getElementById(name);
 const buttons = [...document.querySelectorAll("[data-action]")];
 const aiLabels = { off: "Kapalı", starting: "Başlatılıyor", healthy: "Sağlıklı", error: "Hatalı", stale: "Güncelliğini yitirmiş" };
-const telegramLabels = { unconfigured: "Yapılandırılmamış", configured: "Yapılandırıldı", test: "Test göndericisi" };
+const telegramLabels = { unconfigured: "Yapılandırılmamış", configured: "Yapılandırıldı", test: "Test göndericisi", real: "Gerçek Telegram açık" };
 let timer, pending, controlBusy = false, online = false, objectUrl;
 
 function setButtons() {

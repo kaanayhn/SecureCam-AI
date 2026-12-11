@@ -1,16 +1,19 @@
 import asyncio
 from unittest.mock import AsyncMock
 
+import httpx
+
 import pytest
 from sqlalchemy.exc import OperationalError
 
 from app.camera.esp32 import DeviceArmSessionMismatch, DeviceHTTPError, DeviceTimeout
+from app.config import TelegramSettings
 from app.database.models import AlarmStatus, NotificationStatus
 from app.database.repository import Repository
 from app.database.session import Database
 from app.security.event_service import ArchiveError, EventService
 from app.security.storage import SnapshotStore
-from app.telegram.sender import FakeTelegram
+from app.telegram.sender import FakeTelegram, TelegramSender
 
 pytestmark = pytest.mark.anyio
 
@@ -42,6 +45,26 @@ async def test_concurrent_duplicates_only_reserve_and_deliver_once(service, new_
     assert len(list(service.photos.root.iterdir())) == 1
     assert service.device.commands == [("TRIGGER_ALARM", str(event.event_id), session)]
     assert service.sender.count == 1
+
+
+async def test_duplicate_event_sends_exactly_one_telegram_request(service, new_violation, test_jpeg):
+    calls = []
+
+    def receive(request):
+        calls.append(request.url.path.rsplit("/", 1)[-1])
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 42}})
+
+    sender = TelegramSender(TelegramSettings("123:fixture-token", "44", "44"),
+                            transport=httpx.MockTransport(receive))
+    service.sender = sender
+    try:
+        event = new_violation()
+        session = service.device.arm_session_id
+        await asyncio.gather(*(service.process(event, test_jpeg, arm_session_id=session) for _ in range(4)))
+        assert calls == ["sendPhoto"]
+        assert service.repository.get(event.event_id).notification_status == NotificationStatus.SENT
+    finally:
+        await sender.aclose()
 
 
 async def test_restart_retains_event_photo_and_duplicate_guard(backend, service, new_violation, test_jpeg):

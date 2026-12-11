@@ -99,7 +99,29 @@ Panel `http://127.0.0.1:8000` adresinde **Webcam Demo — Sanal ESP32** ibaresin
 4. **Sistemi kur** düğmesine basın. Bölge içinde birkaç kare boyunca kalın. Simülatör alarmını ve **Olay Geçmişi** altında işaretli fotoğrafı doğrulayın. **Devre dışı bırak** ile alarmı durdurun.
 5. İkinci PowerShell terminalinde `.\scripts\stop.ps1` çalıştırın veya başlatma terminalinde `Ctrl+C` kullanın. Gerekirse Windows Kamera uygulamasını açarak kaynağın serbest kaldığını kontrol edin.
 
-Kamera açılamazsa panelin fotoğraf isteği açıklamalı hata döndürür. Fiziksel webcam denemesi kullanıcı doğrulaması bekliyor.
+Kamera açılamazsa panelin fotoğraf isteği açıklamalı hata döndürür. Laptop kamerasıyla manuel panel akışı kullanıcı tarafından doğrulandı.
+
+## Telegram bildirimli webcam demosu
+
+Bot token'ını yalnız yerel `.env` dosyasındaki `TELEGRAM_BOT_TOKEN` alanına yazın. İlk kurulumda botla özel sohbet açıp `/start` gönderin. Aşağıdaki komut botu doğrular ve özel sohbet adaylarını listeler. Alıcıyı seçip açıkça onayladığınızda `TELEGRAM_CHAT_ID` ve `TELEGRAM_USER_ID` dosyaya eklenir. Dolu kimlik alanları korunur. Telegram `409` döndürürse mevcut webhook veya polling sürecini kontrol edin. Kurulum aracı webhook'u değiştirmez. [Telegram Bot API](https://core.telegram.org/bots/api#getupdates)
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.configure_telegram configure
+```
+
+Kurulum sonrası isteğe bağlı bağlantı testi, doğrulanan özel sohbete bir mesaj ve bir sentetik JPEG gönderir. Sonucu belirsiz istekler otomatik tekrarlanmaz. Telefon teslimatını sohbet ekranından doğrulayın.
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.configure_telegram test
+```
+
+Gerçek bildirimli webcam demosunda **işaretli webcam ihlal fotoğrafları Telegram'a aktarılır**. Yalnız bu aktarımı istediğinizde aşağıdaki seçeneği kullanın. Panel **Gerçek Telegram açık** ibaresini gösterir. Bildirim kişi sayısını, güven oranını ve olay zamanını içerir. **Fotoğraf Çek** yerel önizleme sağlar. Normal webcam demosu test göndericisini kullanır.
+
+```powershell
+.\scripts\start.ps1 -Demo -Webcam -RealTelegram -OpenBrowser
+```
+
+Manuel doğrulamada panelden fotoğraf çekip Telegram mesajı gelmediğini kontrol edin. Sonra sistemi kurun ve güvenlik bölgesinde bir ihlal oluşturun. Arşivdeki işaretli JPEG ile özel Telegram sohbetine gelen fotoğrafı karşılaştırın. `.\scripts\stop.ps1` ile durdurun. Panel kalıcı Telegram polling yapmaz.
 
 ## PC uygulamasını çalıştırma
 
