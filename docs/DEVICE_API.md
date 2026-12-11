@@ -1,16 +1,18 @@
 # ESP32 cihaz API sözleşmesi
 
-Firmware HTTP adaptörü için referans, güncel Python simülatörü ve `app/camera/contracts.py` dosyasıdır. PC tarafındaki `Esp32Client` bu sözleşmeyi kullanır. SC-005.1 çekirdeği durum ve komut kararlarını sağlar. HTTP/JSON, kamera ve ağ adaptörleri donanım entegrasyonuna aittir.
+Firmware HTTP adaptörü için referans, güncel Python simülatörü ve `app/camera/contracts.py` dosyasıdır. PC tarafındaki `Esp32Client` bu sözleşmeyi kullanır. SC-005.1 çekirdeği durum ve komut kararlarını sağlar. SC-005.2 `DeviceApi`, beş uç noktanın transporttan bağımsız işleyicisini, anahtar denetimini, hata eşlemesini ve JSON yanıtlarını sağlar.
 
 ## Uç noktalar
 
 Beş uç noktanın tamamı `X-Device-Key` başlığı ister. Simülatörde eksik veya hatalı anahtar `401` ve `{"error":"Missing or invalid device key"}` döndürür. PC istemcisi `401` ve `403` yanıtlarını kimlik doğrulama hatası olarak işler. Yerel HTTP, anahtarı ağ üzerinde şifrelemez. Erişim güvenilir yerel ağla sınırlıdır.
 
+Firmware işleyicisi de eksik, yanlış ve boş yapılandırılmış anahtarı `401` ile reddeder. Karşılaştırma yapılandırılmış anahtarın tüm baytlarını, eşleşen öneke bağlı erken çıkış olmadan işler. Anahtar ve istemciden gelen metinler hata yanıtlarına yazılmaz.
+
 | Yöntem ve yol | Başarı yanıtı |
 | --- | --- |
 | `GET /health` | `200` ve `ok`, `camera_ok`, `uptime_ms` alanlarını içeren JSON. |
 | `GET /status` | `200` ve aşağıdaki cihaz durumunun tamamı. |
-| `GET /snapshot` | `200`, `Content-Type: image/jpeg` ve `Cache-Control: no-store` ile tek kare. Kamera kullanılamadığında `503`, JSON `error` ve `Cache-Control: no-store`. |
+| `GET /snapshot` | `200`, `Content-Type: image/jpeg` ve `Cache-Control: no-store` ile tek kare. Kamera kullanılamadığında, meşgul olduğunda veya sürücü kullanılabilir JPEG tamponu döndürmediğinde `503`, JSON `error` ve `Cache-Control: no-store`. |
 | `POST /heartbeat` | Gövde gerekmez. `200` ve `{"ok":true}`. Geçerli istek zaman aşımını yeniler ve `AI_ACTIVE` modunu açar. PC yalnız sağlıklı ve güncel AI karelerinden sonra heartbeat gönderir. |
 | `POST /control` | JSON komut. `200` yanıtında komut sonrası güncel cihaz durumu döner. |
 
@@ -53,7 +55,15 @@ Beş uç noktanın tamamı `X-Device-Key` başlığı ister. Simülatörde eksik
 | `InvalidAction`, `InvalidEventId`, `MissingArmSession` | `422`, JSON `error`. UUID ayrıştırma hatası da bu aşamada reddedilir. |
 | `ArmSessionMismatch` | `409`, JSON `error` ve `code: arm_session_mismatch` |
 | `AlarmUnavailable` | `409`, JSON `error` |
-| `SessionUnavailable` | `503`, JSON `error`. UUID üretimi başarısızsa çekirdek ARM uygulamaz. Bu, gelecekteki firmware adaptörünün hata eşlemesidir. |
+| `SessionUnavailable` | `503`, JSON `error`. UUID üretimi başarısızsa çekirdek ARM uygulamaz. |
+
+## HTTP adaptörü için sınır
+
+Gelecekteki HTTP sunucusu yöntem, yol, başlıklar, istek boyutu ve JSON ayrıştırmasını yönetir. `POST /control` gövdesi bir JSON nesnesi olmalı. `action` zorunlu string, `event_id` ve `arm_session_id` isteğe bağlı string veya `null`. Ayrıştırıcı bilinmeyen alanı, yanlış tipi ve bozuk JSON'u reddedip işleyiciye geçersiz gövde olarak iletir. `DeviceApi` bu durumda da önce anahtarı kontrol eder. Kullanılabilir alanları iletmek için `ControlPayload` kullanılır. C++ işleyicisi UUID ve olay kimliği kurallarını uygular.
+
+`ApiResponse` durum kodunu, içerik türünü, `no-store` bilgisini ve JSON gövdesini veya JPEG tamponunu taşır. HTTP adaptörü JPEG lease'ini gönderim tamamlanana ya da kesilene kadar saklar. Tampon otomatik olarak kamera kaynağına iade edilir. Kısmi veya geçersiz tampon sürücüye iade edilir ve `503` döner. İşleyici JPEG işaretlerini kontrol eder. PC istemcisi JPEG'i ayrıca çözümler.
+
+Native test, üretilen yanıtları mevcut Pydantic `DeviceHealth`, `DeviceStatus` ve `HeartbeatAck` sınıflarıyla doğrular. Hata gövdeleri ve JPEG ayrı kontrol edilir. Gerçek HTTP sunucusu, gelen JSON'un cihazda ayrıştırılması ve fiziksel ağ aktarımı donanım entegrasyonunda doğrulanacak.
 
 ## Rehberden sonraki sözleşme değişiklikleri
 

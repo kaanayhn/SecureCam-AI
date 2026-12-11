@@ -19,12 +19,13 @@ if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue) -or $env:VSCMD_ARG_T
 
 $build = (New-Item -ItemType Directory -Path $BuildDirectory -Force).FullName
 $include = Join-Path $PSScriptRoot 'include'
-$state = Join-Path $PSScriptRoot 'src\core\device_state.cpp'
-$history = Join-Path $PSScriptRoot 'src\core\event_history.cpp'
-$test = Join-Path $PSScriptRoot 'test\test_core\test_main.cpp'
+$source = Join-Path $PSScriptRoot 'src'
+$tests = Join-Path $PSScriptRoot 'test\test_core'
+$sources = @(Get-ChildItem -LiteralPath $source, $tests -Filter '*.cpp' -Recurse -File |
+    Sort-Object FullName | ForEach-Object FullName)
 Push-Location -LiteralPath $build
 try {
-    & cl.exe /std:c++17 /EHsc /W4 /WX /utf-8 "/I$include" $state $history $test /Fe:program.exe
+    & cl.exe /std:c++17 /EHsc /W4 /WX /utf-8 "/I$include" @sources /Fe:program.exe
     $result = $LASTEXITCODE
     if ($result -eq 0 -and -not $BuildOnly) {
         & .\program.exe

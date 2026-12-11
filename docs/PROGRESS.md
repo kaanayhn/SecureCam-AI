@@ -188,3 +188,25 @@ Aşama 4, denetlenen 40 dosyayla `765d6952010e4c2155a25b4bdfb47d59bf91b5f0` comm
 İlk PlatformIO listelemesi Windows kod sayfası hatası verdi. `PYTHONIOENCODING=utf-8` ile listeleme geçti. Native paketinin kısıtlı ağdan ilk indirmesi başarısız oldu. İzinli yeniden deneme paketi Git dışında kurdu ve testleri geçti. Windows PowerShell'de varsayılan derleme dizini betik gövdesinde çözüldü. İlk Python regresyonunda pytest, PlatformIO test adaptörünü uygulama ortamında yüklemeye çalıştı. Adaptörün içe aktarımı PlatformIO'ya sınırlandı ve 241 test yeniden geçti.
 
 Teknik mimar SC-005.1'i onayladı. SC-005.2 başlangıcında 25 C++ testi hem doğrudan MSVC hem PlatformIO Native üzerinden tekrar geçti, simülatör karşılaştırması 44 adımda eşleşti ve 241 Python testi 57,26 saniyede tekrar geçti. `pip check` ve `git diff --check` çıkış kodu 0 oldu.
+
+## 6 Aralık 2026 — SC-005.2 / Firmware API ve donanım entegrasyon hazırlığı
+
+SC-005.1, denetlenen 19 dosyayla `2e4d21fc9f41705eae900e3a7f8dc71337c76a2e` commit'ine kaydedildi. Mesaj `feat: implement hardware-independent firmware core`. Commit sonrasında çalışma ağacı temizdi.
+
+- `DeviceApi`, beş cihaz uç noktası için transporttan bağımsız işleyiciler, `X-Device-Key` kontrolü, JSON yanıtları ve hata eşlemesi sağlar. ARM, DISARM, SILENCE ve TRIGGER_ALARM mevcut çekirdek tarafından karara bağlanır. Geçersiz giriş `422`, eski oturum `409 arm_session_mismatch`, ulaşılamayan veya meşgul kamera `503` alır. Aynı oturumdaki tekrarlı olay, alarmı uzatmadan güncel durumu `200` ile döndürür.
+- Kamera arayüzü tek sahipli JPEG tamponu, otomatik iade ve eşzamanlı isteği bekletmeden reddetme sağlar. `DeviceIo` PIR örneklerini çekirdeğe aktarır ve buzzeri açılışta, DISARM/SILENCE sonrasında ve alarm süresi dolduğunda kapatır. Native eşzamanlı testte kamera beklerken buzzer süresi doldu ve ikinci fotoğraf isteği `503` aldı.
+- Wi-Fi yeniden deneme politikası ilk kesintide bir deneme ister ve denemeler arasında en az 5.000 ms bırakır. Fiziksel Wi-Fi ve bağlantı girişiminin zaman aşımı sonraki adaptöre aittir. Ağ hatasında yerel PIR alarmı ve zamanında buzzer kapanışı native testte doğrulandı.
+- Yeni paket eklenmedi. Mevcut PlatformIO Core 6.2.0, Native 1.2.1 ve MSVC 19.44.35229 x64 kullanıldı. JSON yanıtları mevcut Pydantic modelleriyle doğrulandı. Gelen HTTP gövdesinin ayrıştırılması gerçek sunucu adaptörüne bırakıldı.
+- [Cihaz API sözleşmesi](DEVICE_API.md) güncellendi. [Fiziksel test planı](HARDWARE_TEST_PLAN.md) sipariş kontrolünden başlayıp 20 ardışık JPEG, gerçek cihaz API'si, Telegram ve kararlılık testine uzanan 20 adımı kaydediyor. [Pin doğrulama durumu](PINOUT.md) korundu.
+
+| Kabul kriteri | Sonuç |
+| --- | --- |
+| Native C++ | PASS · `test-native.ps1` ve `platformio test -d firmware -e native -v` çıkış kodu 0. Önceki 25 ve yeni 18 test, toplam 43 test iki koşuda da geçti. `/W4 /WX` ile uyarı çıkmadı. |
+| Simülatör ve yanıt sözleşmesi | PASS · `compare_simulator` 44 zaman damgalı girdide eşleşti. `validate_device_contract` 13 yanıtta Pydantic modellerini, JSON hata gövdelerini ve JPEG çözümlemesini doğruladı. İki komutun çıkış kodu 0. |
+| Python regresyonu | PASS · `pytest -q` çıkış 0, 241 test, 61,99 sn. `pip check` çıkış 0. |
+| Git ve sır denetimi | PASS · `git diff --check` çıkış 0. Staging alanı boş. Derleme çıktıları, kimlik bilgileri, fotoğraflar, SQLite ve model dosyaları Git dışında. İki rehber ve PINOUT commit ile eşleşiyor. |
+| Fiziksel kart ve transport | BLOCKED · Kesin PCB/GPIO, ESP32 build/flash, OV3660, PIR, buzzer, gerçek Wi-Fi, HTTP ve gelen JSON ayrıştırması, gerçek UUID kaynağı ve Telegram doğrulama bekliyor. |
+
+İlk MSVC derlemesinde `std::future` içindeki JPEG yanıtının taşınarak atanması derlenmedi. `JpegLease` taşıma ataması, varsa önceki tamponu iade edecek şekilde eklendi. İki ayrı kaynakla tamponların birer kez iade edilmesi ve eşzamanlı çekim test edildi. MSVC ile PlatformIO Native tekrar geçti.
+
+Teknik mimar SC-005.2'yi onayladı. SC-005-WEBCAM başlangıcında 43 native C++ testi, 44 adımlık simülatör karşılaştırması, 13 cihaz API yanıtı, 241 Python testi, bağımlılık ve Git denetimi tekrar geçti.

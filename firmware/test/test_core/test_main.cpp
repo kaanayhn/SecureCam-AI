@@ -1,18 +1,14 @@
 #include <iostream>
 #include <limits>
-#include <stdexcept>
 #include <string>
 
 #include "core/device_state.h"
+#include "native_tests.h"
 
 namespace {
 
 using namespace securecam;
 using Result = ControlResult;
-
-#define CHECK(...) \
-    do { if (!(__VA_ARGS__)) throw std::runtime_error( \
-        std::to_string(__LINE__) + ": " #__VA_ARGS__); } while (false)
 
 ArmSessionId session_id(std::uint8_t number) {
     ArmSessionId id{};
@@ -374,7 +370,10 @@ int main(int argc, char* argv[]) {
     if (argc == 2 && std::string_view(argv[1]) == "--trace") {
         return trace();
     }
-    const struct TestCase { const char* name; void (*run)(); } cases[] = {
+    if (argc == 2 && std::string_view(argv[1]) == "--device-contract") {
+        return emit_device_contract();
+    }
+    const auto core = run_cases({
         {"boot_is_disarmed_and_standalone", boot_is_disarmed_and_standalone},
         {"camera_health_is_supplied_by_the_adapter", camera_health_is_supplied_by_the_adapter},
         {"heartbeat_enables_ai_and_expires_at_boundary", heartbeat_enables_ai_and_expires_at_boundary},
@@ -400,18 +399,10 @@ int main(int argc, char* argv[]) {
         {"pir_cooldown_survives_silence_and_rearm", pir_cooldown_survives_silence_and_rearm},
         {"clock_wrap_preserves_uptime_heartbeat_and_alarm", clock_wrap_preserves_uptime_heartbeat_and_alarm},
         {"pir_cooldown_across_raw_clock_wrap", pir_cooldown_across_raw_clock_wrap},
-    };
-    std::size_t failures = 0;
-    for (const auto& test : cases) {
-        try {
-            test.run();
-            std::cout << "PASS " << test.name << '\n';
-        } catch (const std::exception& error) {
-            ++failures;
-            std::cout << "FAIL " << test.name << ' ' << error.what() << '\n';
-        }
-    }
-    std::cout << (sizeof(cases) / sizeof(cases[0]) - failures) << " passed, " << failures
+    });
+    const auto integration = run_integration_cases();
+    const auto failures = core.failed + integration.failed;
+    std::cout << core.passed + integration.passed << " passed, " << failures
               << " failed. EventHistory: " << sizeof(EventHistory) << " bytes.\n";
     return failures == 0 ? 0 : 1;
 }

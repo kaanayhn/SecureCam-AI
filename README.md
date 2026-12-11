@@ -7,6 +7,7 @@ ESP32-S3 ve yapay zekâ destekli güvenlik kamerası prototipi. Yerel kontrol pa
 - [Firmware ve Windows native testleri](firmware/README.md)
 - [Güncel cihaz API sözleşmesi](docs/DEVICE_API.md)
 - [Pin ve donanım doğrulama durumu](docs/PINOUT.md)
+- [Fiziksel kurulum ve test planı](docs/HARDWARE_TEST_PLAN.md)
 
 ## Windows kurulumu
 
@@ -243,4 +244,7 @@ Visual Studio C++ x64 araçları kuruluysa donanımdan bağımsız C++ testlerin
 ```powershell
 powershell.exe -NoProfile -File .\firmware\test-native.ps1
 .\.venv\Scripts\python.exe -m firmware.test.compare_simulator .\firmware\.pio\build\native\program.exe
+.\.venv\Scripts\python.exe -m firmware.test.validate_device_contract .\firmware\.pio\build\native\program.exe
 ```
+
+SC-005.2 kapsamında C++ cihaz API işleyicileri, kamera tamponu sahipliği, PIR ve buzzer bağlantı noktaları ve süreli Wi-Fi yeniden deneme politikası native ortamda doğrulandı. Gerçek ESP32 profili, HTTP sunucusu ve fiziksel sürücüler kart doğrulamasını bekliyor.
