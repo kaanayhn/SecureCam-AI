@@ -8,11 +8,14 @@ DeviceIo::DeviceIo(TickSource ticks, SessionGenerator sessions, PirInput& pir, B
 }
 
 bool DeviceIo::poll() {
+    return poll_with_status().alarm_started;
+}
+
+PirPoll DeviceIo::poll_with_status() {
     const std::lock_guard<std::mutex> lock(state_lock_);
     const auto now = ticks_();
     const bool started = state_.sample_pir(pir_.high(), now);
-    publish_status(now);
-    return started;
+    return {started, publish_status(now)};
 }
 
 DeviceStatus DeviceIo::status() {

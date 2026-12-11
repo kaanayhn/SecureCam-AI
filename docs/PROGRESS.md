@@ -234,3 +234,16 @@ SC-005-WEBCAM, denetlenen 14 dosyayla `992190c399e5567c352f25414a3b5de7dab39350`
 - **PASS · Kullanıcı doğrulaması** · Kullanıcı gerçek webcam ile güvenlik bölgesi ihlali oluşturdu. İşaretli fotoğrafın otomatik olarak telefonuna ulaştığını ekran görüntüsüyle doğruladığını bildirdi. [Manuel doğrulama ve başlatma komutu](../README.md#telegram-bildirimli-webcam-demosu)
 
 İlk Telegram isteği kısıtlı ağ ortamında başarısız oldu. İzinli koşuda bot doğrulama ve kontrollü teslimat geçti. Kalıcı Python polling, webhook değişikliği, firmware Telegram komutu ve fiziksel ESP32 işlemi yapılmadı. Teknik mimar SC-005.3'ü onayladı.
+
+## 11 Aralık 2026 — SC-005.4 / ESP32 Telegram komut işleyicisi
+
+SC-005.3, denetlenen 17 dosyayla `9e58dd7fe0ea9ed79195f42c14bc5c6c157672dc` commit'ine kaydedildi. Mesaj `feat: integrate real Telegram notifications`. Önceki 257 Python ve 43 native C++ testi, paket ve sır denetimi commit öncesinde geçti. Commit sonrasında çalışma ağacı temizdi.
+
+- Türkçe `/start`, `/yardim`, `/durum`, `/alarm_ac`, `/alarm_kapat`, `/sustur` ve `/foto` işleyicileri, mevcut `DeviceIo` ve `CameraSnapshots` arayüzlerini kullanıyor. Yalnız iki 64 bit kimliği eşleşen özel sohbet kabul ediliyor. Grup, kanal ve eşleşmeyen kimliğe durum veya fotoğraf iletilmiyor.
+- Update offset'i, işlenen ID'nin bir fazlasına ilerliyor. Saat güveni yokken komut veya ağ çağrısı yapılmıyor. İlk güvenilir saniye ve öncesindeki, gelecekteki veya 60 saniyeden eski update'ler uygulanmıyor. Altı gün kullanılmamış offset sıfırlanıyor. Kartta kalıcı checkpoint saklama, saat senkronizasyonu ve TLS bekliyor.
+- Yerel PIR döngüsü yalnızca bir bekleyen ham fotoğraf işi tutuyor. İşin yaşı 10 saniyeyi aşarsa veya özgün ARM oturumu değişirse iş düşüyor. Fake kamera ve ağ hatasında yerel alarm çalıştı. Fake fotoğraf gönderimi beklerken buzzer süresinde kapandı ve kamera tamponu gönderim bitince bir kez iade edildi.
+- **PASS** · Doğrudan MSVC ve PlatformIO Native koşularının her birinde 25 yeni, toplam 68 C++ testi geçti. Çıkış kodları 0. Python–C++ karşılaştırmasında 44 adım ve cihaz API sözleşmesinde 13 yanıt doğrulandı. İlk native koşuda untrusted saat testinin bekleyen fake update varsayımı düzeltildi ve iki koşu tekrar geçti.
+- **PASS** · Son `pytest -q` çıkış 0, 257 test, 131,98 saniye. `pip check` ve `git diff --check` çıkış 0. Sır denetimi 136 dosyayı kapsadı. `.env`, firmware secrets yolu ve derleme çıktıları Git dışında. Staging alanı boş. Orijinal teknik rehberlerin iki kopyası commit ile eşleşti.
+- **BLOCKED** · Gerçek ESP32 HTTPS adaptörü, sertifika doğrulaması, kalıcı offset, NTP ve GPIO/kamera/Wi-Fi/flash doğrulaması fiziksel entegrasyona ait. Bu görevde canlı Telegram polling veya gerçek hesaba gönderim yapılmadı. [Komutlar ve donanım kabul planı](../firmware/README.md#telegram-komutları)
+
+Teknik mimar SC-005.4'ü onayladı. SC-005.5 başında 68 native C++ ve 257 Python testi, 44 adımlık simülatör karşılaştırması, 13 cihaz API yanıtı ve bağımlılık denetimi yeniden geçti.

@@ -123,6 +123,8 @@ Gerçek bildirimli webcam demosunda **işaretli webcam ihlal fotoğrafları Tele
 
 Manuel doğrulamada panelden fotoğraf çekip Telegram mesajı gelmediğini kontrol edin. Sonra sistemi kurun ve güvenlik bölgesinde bir ihlal oluşturun. Arşivdeki işaretli JPEG ile özel Telegram sohbetine gelen fotoğrafı karşılaştırın. `.\scripts\stop.ps1` ile durdurun. Panel kalıcı Telegram polling yapmaz.
 
+ESP32 için Türkçe Telegram komutları, özel sohbet yetkilendirmesi ve STANDALONE PIR bildirimi native C++ testleriyle doğrulandı. Fiziksel kart üzerinde HTTPS, saat senkronizasyonu ve komut alımı donanım entegrasyonu sırasında doğrulanacak. [Firmware komutları ve fiziksel kabul testleri](firmware/README.md#telegram-komutları)
+
 ## PC uygulamasını çalıştırma
 
 PC uygulaması 8000 portunda ayrı çalışır. `GET /api/health` için cihaz anahtarı, çalışan bir simülatör veya yüklü bir YOLO modeli gerekmez.

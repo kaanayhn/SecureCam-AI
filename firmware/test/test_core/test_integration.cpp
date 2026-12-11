@@ -377,6 +377,10 @@ void print_json(std::string_view name, const ApiResponse& response) {
 
 }  // namespace
 
+std::string_view native_test_jpeg() {
+    return {reinterpret_cast<const char*>(jpeg_bytes), sizeof(jpeg_bytes)};
+}
+
 #define CASE(name) {#name, name}
 
 TestTotals run_integration_cases() {

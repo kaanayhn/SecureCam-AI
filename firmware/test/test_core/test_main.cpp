@@ -401,8 +401,9 @@ int main(int argc, char* argv[]) {
         {"pir_cooldown_across_raw_clock_wrap", pir_cooldown_across_raw_clock_wrap},
     });
     const auto integration = run_integration_cases();
-    const auto failures = core.failed + integration.failed;
-    std::cout << core.passed + integration.passed << " passed, " << failures
+    const auto telegram = run_telegram_cases();
+    const auto failures = core.failed + integration.failed + telegram.failed;
+    std::cout << core.passed + integration.passed + telegram.passed << " passed, " << failures
               << " failed. EventHistory: " << sizeof(EventHistory) << " bytes.\n";
     return failures == 0 ? 0 : 1;
 }

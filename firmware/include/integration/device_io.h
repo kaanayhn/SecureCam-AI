@@ -26,12 +26,18 @@ struct ControlOutcome {
     DeviceStatus status;
 };
 
+struct PirPoll {
+    bool alarm_started;
+    DeviceStatus status;
+};
+
 class DeviceIo {
 public:
     DeviceIo(TickSource ticks, SessionGenerator sessions, PirInput& pir, BuzzerOutput& buzzer);
 
     // Poll regularly from the local control loop. True means a new PIR alarm started.
     bool poll();
+    PirPoll poll_with_status();
     DeviceStatus status();
     void heartbeat();
     ControlOutcome control(const ControlRequest& command);

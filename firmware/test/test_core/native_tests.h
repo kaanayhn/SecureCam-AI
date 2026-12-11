@@ -5,6 +5,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 #define CHECK(...) \
     do { if (!(__VA_ARGS__)) throw std::runtime_error( \
@@ -35,4 +36,6 @@ inline TestTotals run_cases(std::initializer_list<NativeTestCase> cases) {
 }
 
 TestTotals run_integration_cases();
+TestTotals run_telegram_cases();
 int emit_device_contract();
+std::string_view native_test_jpeg();
