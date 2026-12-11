@@ -44,6 +44,9 @@
 | 17 | Birleşik firmware'i test edin. | Kamera, PIR ve buzzer birlikte çalıştı. Kamera meşgulken ve Wi-Fi kesikken alarm zaman aşımı, DISARM ve SILENCE doğrulandı. |
 | 18 | Gerçek cihaz API entegrasyonunu test edin. | PC istemcisi beş uç noktayı, anahtar reddini, geçerli JPEG'i, hızlı DISARM–ARM sonrası `409 arm_session_mismatch` ve 15 sn heartbeat fallback'i doğruladı. |
 | 19 | Telegram entegrasyonunu test edin. | İzinli hesapla komut ve bildirim doğrulandı. Yetkisiz hesap reddedildi. Ağ kesilince yerel alarm çalıştı. |
-| 20 | Tam sistem kararlılığını test edin. | En az 30 dakikalık kayıtta reset, sızıntı ve kilitlenme görülmedi. Yeniden bağlantı, JPEG başarısı, alarm süreleri ve uçtan uca gecikme ölçüldü. |
+| 20 | Bilgisayar kapalıyken çalışmayı test edin. | Heartbeat zaman aşımıyla STANDALONE modu, yerel PIR ve buzzer, ham Telegram fotoğrafı ve internet kesintisinde yerel alarm doğrulandı. |
+| 21 | Tam sistem kararlılığını test edin. | En az 30 dakikalık kayıtta reset, sızıntı ve kilitlenme görülmedi. Yeniden bağlantı, JPEG başarısı, alarm süreleri ve uçtan uca gecikme ölçüldü. |
 
 Her adım için kart profili, firmware sürümü, ölçüm, beklenen ve gerçek sonuç kaydedilir. Başarısız elektriksel veya kart doğrulaması, ilgili sonraki fiziksel bağlantıya geçmeden çözülür. Gerçek anahtar, parola ve token test loglarına eklenmez.
+
+API adımında yanlış anahtar, bozuk ve aşırı büyük JSON, kesilen JPEG istemcisi ve eşzamanlı alarm işlemi denenir. Telegram adımında sertifika zinciri, saat senkronizasyonu öncesi komut reddi, gelecekteki veya süresi geçmiş mesaj, NVS yazma hatası ve yeniden başlatma sonrası offset davranışı kaydedilir. Ağ ve fotoğraf aktarımı sürerken fiziksel buzzer kapanışı ayrıca ölçülür. Genel `s3_compile` hedefi bu fiziksel kontrollerin yerine geçmez.

@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "integration/device_api.h"
+#include "integration/network_codec.h"
 #include "integration/wifi_reconnect.h"
 #include "native_tests.h"
 
@@ -408,21 +409,26 @@ TestTotals run_integration_cases() {
 
 int emit_device_contract() {
     Fixture f;
-    print_json("unauthorized", f.api.health({}));
-    print_json("health", f.api.health(test_key));
-    print_json("status", f.api.status(test_key));
-    print_json("unavailable", f.api.snapshot(test_key));
-    print_json("arm", f.command("ARM"));
-    print_json("standalone_rejected", f.trigger("early"));
-    print_json("invalid_command", f.command("unknown"));
-    print_json("heartbeat", f.api.heartbeat(test_key));
-    print_json("trigger", f.trigger("fixture"));
+    const auto handle = [&](DeviceEndpoint endpoint, std::string_view body = {}) {
+        return device_http_response(f.api, endpoint, test_key, body);
+    };
+    const std::string trigger = R"({"action":"TRIGGER_ALARM","event_id":"fixture","arm_session_id":")" +
+        std::string(first_session) + R"("})";
+    print_json("unauthorized", device_http_response(f.api, DeviceEndpoint::Health, {}));
+    print_json("health", handle(DeviceEndpoint::Health));
+    print_json("status", handle(DeviceEndpoint::Status));
+    print_json("unavailable", handle(DeviceEndpoint::Snapshot));
+    print_json("arm", handle(DeviceEndpoint::Control, R"({"action":"ARM"})"));
+    print_json("standalone_rejected", handle(DeviceEndpoint::Control, trigger));
+    print_json("invalid_command", handle(DeviceEndpoint::Control, R"({"action":"unknown"})"));
+    print_json("heartbeat", handle(DeviceEndpoint::Heartbeat));
+    print_json("trigger", handle(DeviceEndpoint::Control, trigger));
     time_ms = 5000;
-    print_json("duplicate", f.trigger("fixture"));
-    print_json("disarm", f.command("DISARM"));
-    print_json("stale", f.trigger("fixture"));
+    print_json("duplicate", handle(DeviceEndpoint::Control, trigger));
+    print_json("disarm", handle(DeviceEndpoint::Control, R"({"action":"DISARM"})"));
+    print_json("stale", handle(DeviceEndpoint::Control, trigger));
     f.device.set_camera_ok(true);
-    const auto photo = f.api.snapshot(test_key);
+    const auto photo = handle(DeviceEndpoint::Snapshot);
     if (!photo.jpeg) return 1;
     std::cout << "snapshot " << photo.status_code << " {\"content_type\":\"" << photo.content_type()
               << "\",\"no_store\":" << (photo.no_store ? "true" : "false") << ",\"jpeg_hex\":\"";

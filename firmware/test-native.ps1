@@ -19,13 +19,18 @@ if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue) -or $env:VSCMD_ARG_T
 
 $build = (New-Item -ItemType Directory -Path $BuildDirectory -Force).FullName
 $include = Join-Path $PSScriptRoot 'include'
-$source = Join-Path $PSScriptRoot 'src'
+$jsonInclude = Join-Path $PSScriptRoot '.pio\libdeps\native\nlohmann-json\single_include'
+if (-not (Test-Path -LiteralPath (Join-Path $jsonInclude 'nlohmann\json.hpp'))) {
+    throw 'Install the pinned native dependency first with: pio pkg install -d firmware -e native'
+}
+$core = Join-Path $PSScriptRoot 'src\core'
+$integration = Join-Path $PSScriptRoot 'src\integration'
 $tests = Join-Path $PSScriptRoot 'test\test_core'
-$sources = @(Get-ChildItem -LiteralPath $source, $tests -Filter '*.cpp' -Recurse -File |
+$sources = @(Get-ChildItem -LiteralPath $core, $integration, $tests -Filter '*.cpp' -Recurse -File |
     Sort-Object FullName | ForEach-Object FullName)
 Push-Location -LiteralPath $build
 try {
-    & cl.exe /std:c++17 /EHsc /W4 /WX /utf-8 "/I$include" @sources /Fe:program.exe
+    & cl.exe /std:c++17 /EHsc /W4 /WX /utf-8 "/I$include" "/external:I$jsonInclude" /external:W0 @sources /Fe:program.exe
     $result = $LASTEXITCODE
     if ($result -eq 0 -and -not $BuildOnly) {
         & .\program.exe

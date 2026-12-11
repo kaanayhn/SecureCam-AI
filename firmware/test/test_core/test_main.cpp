@@ -402,8 +402,9 @@ int main(int argc, char* argv[]) {
     });
     const auto integration = run_integration_cases();
     const auto telegram = run_telegram_cases();
-    const auto failures = core.failed + integration.failed + telegram.failed;
-    std::cout << core.passed + integration.passed + telegram.passed << " passed, " << failures
+    const auto network = run_network_cases();
+    const auto failures = core.failed + integration.failed + telegram.failed + network.failed;
+    std::cout << core.passed + integration.passed + telegram.passed + network.passed << " passed, " << failures
               << " failed. EventHistory: " << sizeof(EventHistory) << " bytes.\n";
     return failures == 0 ? 0 : 1;
 }

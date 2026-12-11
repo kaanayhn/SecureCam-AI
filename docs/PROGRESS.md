@@ -247,3 +247,32 @@ SC-005.3, denetlenen 17 dosyayla `9e58dd7fe0ea9ed79195f42c14bc5c6c157672dc` comm
 - **BLOCKED** · Gerçek ESP32 HTTPS adaptörü, sertifika doğrulaması, kalıcı offset, NTP ve GPIO/kamera/Wi-Fi/flash doğrulaması fiziksel entegrasyona ait. Bu görevde canlı Telegram polling veya gerçek hesaba gönderim yapılmadı. [Komutlar ve donanım kabul planı](../firmware/README.md#telegram-komutları)
 
 Teknik mimar SC-005.4'ü onayladı. SC-005.5 başında 68 native C++ ve 257 Python testi, 44 adımlık simülatör karşılaştırması, 13 cihaz API yanıtı ve bağımlılık denetimi yeniden geçti.
+
+## 11 Aralık 2026 — SC-005.5 / ESP32 ağ adaptörleri
+
+SC-005.4, denetlenen 12 dosyayla `fd7d3148e443f95ea2d9b91ef2413cdb0ee0b124` commit'ine kaydedildi. Mesaj `feat: implement firmware Telegram command handling`. Commit sonrası çalışma ağacı temizdi.
+
+- Arduino istasyon adaptörü mevcut 5 saniyelik yeniden deneme sınırını kullanıyor. HTTP sunucusu Wi‑Fi istasyon arayüzüne bağlı ve beş mevcut `DeviceApi` uç noktasını kullanıyor. `X-Device-Key` gövde okunmadan doğrulanıyor, `POST /control` 4.096 baytla sınırlı. nlohmann/json 3.12.0 aynı ayrıştırmayı native ve ESP32 hedeflerinde sağlıyor. JPEG lease'i başarılı veya hatalı aktarım tamamlanana kadar tutuluyor.
+- ESP32 Telegram adaptörü HTTPS sertifika paketi, güvenilir SNTP saati, bağlantı ve I/O zaman aşımı, boyutu sınırlı yanıt ve API onayı denetimiyle derlendi. JPEG akış halinde yazılıyor. Polling hatalarında bekleme üstel olarak artıyor ve 60 saniyede sınırlanıyor. PC göndericisi korundu.
+- NVS offset kaydı bot kimliği, sonraki offset ve son güncelleme zamanını içeriyor. Değişen değerler arasında en az 30 saniye yazma aralığı var. Okuma hatasında Telegram açılmıyor. Güç kesintisi sonrasında ilk güvenilir saniye ve 60 saniye kuralları uygulanıyor. ARM UUID v4 üreticisi etkin istasyonla `esp_fill_random` kullanıyor. HTTP sunucusu ve ağ görevi yerel PIR/buzzer döngüsünden ayrı.
+
+| Kontrol | Sonuç |
+| --- | --- |
+| Doğrudan MSVC ve PlatformIO Native | PASS · 13 yeni test dahil toplam 81 test. Her ikisi çıkış 0. |
+| Python–C++ ve API sözleşmesi | PASS · 44 adım ve JSON köprüsünü kullanan 13 yanıt, çıkış 0. |
+| Python ve paket denetimi | PASS · 257 test, 75,72 saniye. `pytest -q` ve `pip check` çıkış 0. |
+| ESP32-S3 çapraz derleme | PASS · PlatformIO Core 6.2.0, espressif32 9.0.0, Arduino 4.0.0, ESP-IDF 6.1.1, Xtensa GCC 15.2.0. Genel `esp32-s3-devkitc-1` çıkış 0. Statik RAM 47.984 / 327.680 bayt (%14,6), uygulama Flash alanı 1.197.480 / 3.342.336 bayt (%35,8). ELF, sunucu, Telegram, sertifika paketi, NVS ve UUID adaptörlerini içeriyor. |
+| Fiziksel entegrasyon | BLOCKED · GPIO, OV3660, PIR ve buzzer sürücüleri bağlı değil. Gerçek Wi‑Fi, NTP, TLS, NVS kalıcılığı, entropy ve çalışma zamanı kaynakları kart üzerinde doğrulanacak. Canlı Telegram polling ve flash yapılmadı. |
+| Git ve sır denetimi | PASS · `git diff --check` çıkış 0. 147 dosya tarandı. `.env`, firmware secrets yolu, bağımlılıklar ve derleme çıktıları Git dışında. Staging alanı boş, PINOUT ve iki orijinal rehber korundu. |
+
+Kısıtlı ağdaki ilk bağımlılık indirmesi izinli koşuda tamamlandı. İlk paralel derlemede Windows ortak dizini kilitledi. Çapraz derleme için ayrı dizin kullanıldı. SDK HTTP makrosuna açık yapılandırma türü verildi ve Arduino/lwIP başlık sırası düzeltildi. İkinci çapraz derleme geçti. [Ağ adaptörleri ve derleme komutları](../firmware/README.md#esp32-s3-derleme-ve-ağ-adaptörleri) · [Fiziksel kabul sırası](HARDWARE_TEST_PLAN.md)
+
+### Güç kesintisi sonrası yeniden doğrulama
+
+- HEAD `fd7d3148e443f95ea2d9b91ef2413cdb0ee0b124` doğrulandı. `git fsck --full --no-reflogs` ve `git diff --check` çıkış 0. Staging alanı boştu. Bekleyen Git işlemi, kilit dosyası veya çatışma bulunmadı. 147 dosya sır denetiminden geçti. `.env`, bağımlılıklar ve derleme çıktıları Git dışında. PINOUT, iki orijinal rehber ve Python Telegram göndericisi commit ile eşleşti.
+- Etkin SDK ve JSON paketleri her iki ortamda çözümlendi. İki JSON başlığı aynı hash'e sahip. Eski yarım ESP32 derlemesi ile yaklaşık 1,5 GB tutan yarım paket açma klasörü Git dışı önbellekten kaldırıldı. Yeni doğrulama önceki derleme çıktılarından ayrı dizinlerde yapıldı.
+- `test-native.ps1` ve `platformio test -d firmware -e native -v` her koşuda 81 test, çıkış 0. Python–C++ karşılaştırması 44 adım, cihaz API sözleşmesi 13 yanıt, çıkış 0. `pytest -q` 257 test, 71,31 sn, çıkış 0. `pip check` çıkış 0.
+- `platformio run -d firmware -e s3_compile -j 5` temiz çıktıyla 59,99 sn, çıkış 0. Statik RAM 47.984 / 327.680 bayt (%14,6), Flash 1.197.480 / 3.342.336 bayt (%35,8). Yeni ELF ağ adaptörleri, NVS, UUID ve sertifika paketi simgelerini içeriyor. `esptool image-info` hem eski hem yeni tamamlanmış imajın checksum ve doğrulama hash'ini geçerli buldu. İki imaj arasındaki fark, derleme saati, gömülü ELF özeti ve imaj doğrulama alanlarıyla sınırlı.
+- Kayıtlar `firmware/.pio/power-recheck-1797009037/` altında. Fiziksel kart, gerçek HTTPS/TLS ve NVS kalıcılığı, kamera/PIR/buzzer ve canlı Telegram doğrulaması **BLOCKED**. Flash veya sonraki aşama işlemi yapılmadı.
+
+Teknik mimar SC-005.5'i ve güç kesintisi sonrası yeniden doğrulamayı onayladı. Donanımdan bağımsız geliştirme süreci tamamlandı. Gerçek kart uyumluluğu, fiziksel sürücüler ve canlı ağ testleri **BLOCKED**. Fiziksel entegrasyon için teknik mimarın sonraki görevi bekleniyor.

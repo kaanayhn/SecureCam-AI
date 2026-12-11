@@ -1,6 +1,6 @@
 # ESP32 cihaz API sözleşmesi
 
-Firmware HTTP adaptörü için referans, güncel Python simülatörü ve `app/camera/contracts.py` dosyasıdır. PC tarafındaki `Esp32Client` bu sözleşmeyi kullanır. SC-005.1 çekirdeği durum ve komut kararlarını sağlar. SC-005.2 `DeviceApi`, beş uç noktanın transporttan bağımsız işleyicisini, anahtar denetimini, hata eşlemesini ve JSON yanıtlarını sağlar.
+Firmware HTTP adaptörü için referans, güncel Python simülatörü ve `app/camera/contracts.py` dosyasıdır. PC tarafındaki `Esp32Client` bu sözleşmeyi kullanır. `DeviceApi`, beş uç noktanın transporttan bağımsız işleyicisini, anahtar denetimini, hata eşlemesini ve JSON yanıtlarını sağlar. SC-005.5 bu işleyicileri ESP-IDF HTTP sunucusuna bağlar.
 
 ## Uç noktalar
 
@@ -59,11 +59,11 @@ Firmware işleyicisi de eksik, yanlış ve boş yapılandırılmış anahtarı `
 
 ## HTTP adaptörü için sınır
 
-Gelecekteki HTTP sunucusu yöntem, yol, başlıklar, istek boyutu ve JSON ayrıştırmasını yönetir. `POST /control` gövdesi bir JSON nesnesi olmalı. `action` zorunlu string, `event_id` ve `arm_session_id` isteğe bağlı string veya `null`. Ayrıştırıcı bilinmeyen alanı, yanlış tipi ve bozuk JSON'u reddedip işleyiciye geçersiz gövde olarak iletir. `DeviceApi` bu durumda da önce anahtarı kontrol eder. Kullanılabilir alanları iletmek için `ControlPayload` kullanılır. C++ işleyicisi UUID ve olay kimliği kurallarını uygular.
+HTTP sunucusu yöntemi, yolu ve başlıkları yönetir. `X-Device-Key` gövde okunmadan doğrulanır. `POST /control` gövdesi en fazla 4.096 baytlık bir JSON nesnesi olmalı. `action` zorunlu string, `event_id` ve `arm_session_id` isteğe bağlı string veya `null`. Bilinmeyen alan, yanlış tip ve bozuk JSON `422`, büyük gövde `413`, tamamlanamayan gövde `408` döndürür. C++ işleyicisi UUID ve olay kimliği kurallarını uygular.
 
 `ApiResponse` durum kodunu, içerik türünü, `no-store` bilgisini ve JSON gövdesini veya JPEG tamponunu taşır. HTTP adaptörü JPEG lease'ini gönderim tamamlanana ya da kesilene kadar saklar. Tampon otomatik olarak kamera kaynağına iade edilir. Kısmi veya geçersiz tampon sürücüye iade edilir ve `503` döner. İşleyici JPEG işaretlerini kontrol eder. PC istemcisi JPEG'i ayrıca çözümler.
 
-Native test, üretilen yanıtları mevcut Pydantic `DeviceHealth`, `DeviceStatus` ve `HeartbeatAck` sınıflarıyla doğrular. Hata gövdeleri ve JPEG ayrı kontrol edilir. Gerçek HTTP sunucusu, gelen JSON'un cihazda ayrıştırılması ve fiziksel ağ aktarımı donanım entegrasyonunda doğrulanacak.
+Native test, JSON köprüsünden üretilen yanıtları mevcut Pydantic `DeviceHealth`, `DeviceStatus` ve `HeartbeatAck` sınıflarıyla doğrular. Hata gövdeleri ve JPEG ayrı kontrol edilir. Fiziksel HTTP aktarımı ve sürücü entegrasyonu kart üzerinde doğrulanacak.
 
 ## Rehberden sonraki sözleşme değişiklikleri
 

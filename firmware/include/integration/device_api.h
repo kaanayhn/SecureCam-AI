@@ -31,6 +31,8 @@ struct ApiResponse {
 class DeviceApi {
 public:
     DeviceApi(DeviceIo& device, CameraSnapshots& snapshots, std::string_view configured_key);
+    bool authorized(std::string_view supplied) const;
+    bool configured() const { return !key_.empty(); }
 
     ApiResponse health(std::string_view key);
     ApiResponse status(std::string_view key);
@@ -39,8 +41,6 @@ public:
     ApiResponse control(std::string_view key, std::optional<ControlPayload> payload);
 
 private:
-    bool authorized(std::string_view supplied) const;
-
     DeviceIo& device_;
     CameraSnapshots& snapshots_;
     const std::string key_;

@@ -125,6 +125,8 @@ Manuel doğrulamada panelden fotoğraf çekip Telegram mesajı gelmediğini kont
 
 ESP32 için Türkçe Telegram komutları, özel sohbet yetkilendirmesi ve STANDALONE PIR bildirimi native C++ testleriyle doğrulandı. Fiziksel kart üzerinde HTTPS, saat senkronizasyonu ve komut alımı donanım entegrasyonu sırasında doğrulanacak. [Firmware komutları ve fiziksel kabul testleri](firmware/README.md#telegram-komutları)
 
+SC-005.5, firmware için Arduino Wi‑Fi, cihaz HTTP API’si, Telegram HTTPS, SNTP, NVS ve ARM UUID adaptörlerini ekler. Ağ görevleri yerel kontrol döngüsünden ayrıdır. `s3_compile` genel bir ESP32-S3 derleme hedefidir. KSTK-1351 kartıyla çalışma ve yükleme adımları fiziksel doğrulama bekliyor. [Firmware derleme ve ağ adaptörleri](firmware/README.md#esp32-s3-derleme-ve-ağ-adaptörleri)
+
 ## PC uygulamasını çalıştırma
 
 PC uygulaması 8000 portunda ayrı çalışır. `GET /api/health` için cihaz anahtarı, çalışan bir simülatör veya yüklü bir YOLO modeli gerekmez.
