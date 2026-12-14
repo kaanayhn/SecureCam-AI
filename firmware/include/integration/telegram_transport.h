@@ -33,10 +33,10 @@ public:
     // another transport call. A successful empty poll has ok=true, update=nullopt.
     virtual TelegramPollReply get_updates(std::int64_t offset) noexcept = 0;
 
-    // True requires a confirmed API response. The transport must finish using
-    // text and the borrowed JPEG before returning, including on failure.
+    // True requires a confirmed API response. Prefer releasing the owned JPEG
+    // lease before starting network I/O.
     virtual bool send_message(std::int64_t chat_id, std::string_view text) noexcept = 0;
-    virtual bool send_photo(std::int64_t chat_id, const JpegLease& jpeg, std::string_view caption) noexcept = 0;
+    virtual bool send_photo(std::int64_t chat_id, JpegLease jpeg, std::string_view caption) noexcept = 0;
 };
 
 }  // namespace securecam

@@ -89,7 +89,7 @@ struct FakeTransport final : TelegramTransport {
         deliveries.push_back({chat, std::string(text), {}});
         return send_ok;
     }
-    bool send_photo(std::int64_t chat, const JpegLease& jpeg, std::string_view caption) noexcept override {
+    bool send_photo(std::int64_t chat, JpegLease jpeg, std::string_view caption) noexcept override {
         if (photo_started) {
             photo_started->set_value();
             release_photo.wait();
@@ -215,13 +215,13 @@ void status_uses_real_mode_arming_alarm_camera_and_pir() {
     f.start();
     CHECK(f.command(1, "/durum") == Outcome::Sent);
     const auto first = f.transport.deliveries.back().text;
-    CHECK(first == "Çalışma modu: STANDALONE\nSistem: Devre dışı\nAlarm: Kapalı\nKamera: Kullanılamıyor\nPIR: LOW");
+    CHECK(first == "Çalışma modu: STANDALONE\nSistem: Devre dışı\nMantıksal alarm: Kapalı\nKamera: Kullanılamıyor\nPIR: LOW");
     f.start_pir_alarm();
     f.device.set_camera_ok(true);
     f.device.heartbeat();
     CHECK(f.command(2, "/durum") == Outcome::Sent);
     CHECK(f.transport.deliveries.back().text ==
-          "Çalışma modu: AI_ACTIVE\nSistem: Kurulu\nAlarm: Aktif\nKamera: Hazır\nPIR: HIGH");
+          "Çalışma modu: AI_ACTIVE\nSistem: Kurulu\nMantıksal alarm: Aktif\nKamera: Hazır\nPIR: HIGH");
 }
 
 void arm_never_starts_buzzer_and_repeated_arm_keeps_session() {

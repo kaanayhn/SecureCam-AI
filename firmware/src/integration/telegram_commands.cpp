@@ -28,7 +28,7 @@ std::string status_message(const DeviceStatus& status) {
     std::string message = "Çalışma modu: ";
     message += status.mode == Mode::AiActive ? "AI_ACTIVE" : "STANDALONE";
     message += status.armed ? "\nSistem: Kurulu" : "\nSistem: Devre dışı";
-    message += status.alarm_active ? "\nAlarm: Aktif" : "\nAlarm: Kapalı";
+    message += status.alarm_active ? "\nMantıksal alarm: Aktif" : "\nMantıksal alarm: Kapalı";
     message += status.camera_ok ? "\nKamera: Hazır" : "\nKamera: Kullanılamıyor";
     message += status.pir_state ? "\nPIR: HIGH" : "\nPIR: LOW";
     return message;
@@ -119,7 +119,7 @@ TelegramOutcome TelegramCommands::dispatch(std::string_view text) {
         return control(Action::Disarm, "Sistem devre dışı bırakıldı.");
     }
     if (text == "/sustur") {
-        return control(Action::Silence, "Alarm kapatıldı. Kurulum durumu korundu.");
+        return control(Action::Silence, "Mantıksal alarm kapatıldı. Kurulum durumu korundu.");
     }
     if (text == "/foto") {
         return send_photo("SecureCam AI · Kameradan ham fotoğraf", device_.status().camera_ok);
@@ -145,7 +145,7 @@ TelegramOutcome TelegramCommands::send_photo(std::string_view caption, bool came
     if (!jpeg) {
         return reply("Kamera meşgul veya kullanılamıyor.", TelegramOutcome::CameraUnavailable);
     }
-    return transport_.send_photo(recipient_.chat_id, *jpeg, caption)
+    return transport_.send_photo(recipient_.chat_id, std::move(*jpeg), caption)
         ? TelegramOutcome::Sent : TelegramOutcome::SendFailed;
 }
 

@@ -1,3 +1,4 @@
+import asyncio
 import re
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -57,19 +58,20 @@ class TelegramAPI:
         )
         try:
             # AsyncClient logs request URLs at INFO, which would expose the bot token.
-            response = await self._transport.handle_async_request(request)
-            try:
-                await response.aread()
-                payload = response.json()
-                if isinstance(payload, dict):
-                    ok = payload.get("ok")
-                    return BotReply(response.status_code, ok if type(ok) is bool else None, payload.get("result"))
-            except ValueError:
-                pass
-            finally:
-                await response.aclose()
-            return BotReply(status=response.status_code)
-        except (httpx.RequestError, ValueError):
+            async with asyncio.timeout(8):
+                response = await self._transport.handle_async_request(request)
+                try:
+                    await response.aread()
+                    payload = response.json()
+                    if isinstance(payload, dict):
+                        ok = payload.get("ok")
+                        return BotReply(response.status_code, ok if type(ok) is bool else None, payload.get("result"))
+                except ValueError:
+                    pass
+                finally:
+                    await response.aclose()
+                return BotReply(status=response.status_code)
+        except (httpx.RequestError, ValueError, TimeoutError):
             return BotReply()
 
 
@@ -82,7 +84,7 @@ class TelegramSender:
 
     @property
     def enabled(self) -> bool:
-        return bool(self._settings.token and self._settings.chat_id)
+        return self._settings.valid_bot_token and self._settings.private_destination
 
     async def aclose(self) -> None:
         await self._api.aclose()

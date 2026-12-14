@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <ctime>
 #include <limits>
 
@@ -20,6 +21,8 @@ TrustedUtc utc_state;
 constexpr std::uint64_t checkpoint_format = 1;
 constexpr char offset_namespace[] = "sc_telegram";
 constexpr char offset_key[] = "offset";
+std::atomic<bool> telegram_running{false};
+std::atomic<unsigned> telegram_polls{0}, telegram_poll_errors{0}, telegram_sent{0}, telegram_send_errors{0}, telegram_rejected{0};
 
 void on_clock_sync(struct timeval* time) {
     if (time) utc_state.synchronized(time->tv_sec, monotonic_ms());
@@ -39,7 +42,12 @@ public:
                 telegram_.emplace(device_, camera_, transport_, recipient_, trusted_utc, *checkpoint);
             }
         }
-        return xTaskCreate(run, "securecam-net", 12288, this, tskIDLE_PRIORITY + 1, nullptr) == pdPASS;
+        if (xTaskCreate(run, "securecam-net", 8192, this, tskIDLE_PRIORITY + 1, nullptr) != pdPASS) return false;
+        if (telegram_ && xTaskCreate(run_telegram, "securecam-bot", 16384, this,
+                                    tskIDLE_PRIORITY + 1, nullptr) != pdPASS) {
+            telegram_.reset();
+        }
+        return true;
     }
 
     bool poll_local() {
@@ -47,6 +55,15 @@ public:
     }
 
 private:
+    static void run_telegram(void* context) {
+        auto& worker = *static_cast<NetworkWorker*>(context);
+        telegram_running.store(true, std::memory_order_relaxed);
+        for (;;) {
+            worker.step_telegram();
+            vTaskDelay(pdMS_TO_TICKS(1000));
+        }
+    }
+
     static void run(void* context) {
         auto& worker = *static_cast<NetworkWorker*>(context);
         for (;;) {
@@ -57,6 +74,7 @@ private:
 
     void step() {
         const bool online = station_.poll();
+        online_.store(online, std::memory_order_relaxed);
         const auto now = monotonic_ms();
         if (online && api_.configured() && !http_.running() && now >= next_http_start_) {
             next_http_start_ = now + WifiReconnect::retry_interval_ms;
@@ -64,24 +82,35 @@ private:
         } else if (!online && http_.running()) {
             http_.stop();
         }
-        if (telegram_) {
-            if (online) {
-                start_sntp();
-                if (trusted_utc()) {
-                    telegram_->send_pending_pir_alert();
-                    if (monotonic_ms() >= next_telegram_poll_) {
-                        const auto result = telegram_->poll_once();
-                        if (result == TelegramOutcome::PollFailed) {
-                            poll_delay_ms_ = std::min<std::uint64_t>(60000, poll_delay_ms_ * 2);
-                        } else {
-                            poll_delay_ms_ = 1000;
+    }
+
+    void step_telegram() {
+        if (online_.load(std::memory_order_relaxed)) {
+            start_sntp();
+            if (trusted_utc()) {
+                telegram_->send_pending_pir_alert();
+                if (monotonic_ms() >= next_telegram_poll_) {
+                    const auto result = telegram_->poll_once();
+                    telegram_polls.fetch_add(1, std::memory_order_relaxed);
+                    if (result == TelegramOutcome::PollFailed) {
+                        telegram_poll_errors.fetch_add(1, std::memory_order_relaxed);
+                        poll_delay_ms_ = std::min<std::uint64_t>(60000, poll_delay_ms_ * 2);
+                    } else {
+                        poll_delay_ms_ = 1000;
+                        if (result == TelegramOutcome::Sent) telegram_sent.fetch_add(1, std::memory_order_relaxed);
+                        if (result == TelegramOutcome::SendFailed || result == TelegramOutcome::CameraUnavailable) {
+                            telegram_send_errors.fetch_add(1, std::memory_order_relaxed);
                         }
-                        next_telegram_poll_ = monotonic_ms() + poll_delay_ms_;
+                        if (result == TelegramOutcome::Ignored || result == TelegramOutcome::Expired ||
+                            result == TelegramOutcome::Duplicate || result == TelegramOutcome::ControlRejected) {
+                            telegram_rejected.fetch_add(1, std::memory_order_relaxed);
+                        }
                     }
+                    next_telegram_poll_ = monotonic_ms() + poll_delay_ms_;
                 }
             }
-            persistence_.maintain(telegram_->checkpoint(), monotonic_ms());
         }
+        persistence_.maintain(telegram_->checkpoint(), monotonic_ms());
     }
 
     DeviceIo& device_;
@@ -91,6 +120,7 @@ private:
     Station station_;
     DeviceApi api_;
     HttpServer http_;
+    std::atomic<bool> online_{false};
     std::uint64_t next_http_start_ = 0;
     std::uint64_t next_telegram_poll_ = 0;
     std::uint64_t poll_delay_ms_ = 1000;
@@ -103,6 +133,12 @@ private:
 std::optional<NetworkWorker> network;
 
 }  // namespace
+
+TelegramMetrics telegram_metrics() noexcept {
+    return {telegram_running.load(std::memory_order_relaxed), telegram_polls.load(std::memory_order_relaxed),
+            telegram_poll_errors.load(std::memory_order_relaxed), telegram_sent.load(std::memory_order_relaxed),
+            telegram_send_errors.load(std::memory_order_relaxed), telegram_rejected.load(std::memory_order_relaxed)};
+}
 
 std::uint64_t monotonic_ms() { return static_cast<std::uint64_t>(esp_timer_get_time()) / 1000; }
 std::uint32_t device_ticks_ms() { return static_cast<std::uint32_t>(monotonic_ms()); }

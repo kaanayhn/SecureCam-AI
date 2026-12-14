@@ -54,12 +54,35 @@ class AIRuntime:
         self._frame_failed = False
         self._configuration_suspended = False
         self._configuration: tuple[AISettings, Zone, BackendSettings, bool] | None = None
-        self._webcam_frame: bytes | None = None
+        self._latest_jpeg: bytes | None = None
+        self._cached_status: tuple[float, DeviceStatus] | None = None
+        self._status_revision = 0
+        self._last_zone_violation = False
 
     def webcam_snapshot(self) -> bytes | None:
         if self.health.fresh(self._clock(), self.settings.frame_max_age):
-            return self._webcam_frame
+            return self._latest_jpeg
         return None
+
+    @property
+    def sharing_device_frame(self) -> bool:
+        return self.settings.camera_source == "esp32" and self._device is self.engine.source and self.health.running
+
+    def device_snapshot(self) -> tuple[bytes, int] | None:
+        now = self._clock()
+        captured_at = self.health.last_frame_at
+        # The device may deliver a frame already 250 ms old when the request begins.
+        if captured_at is not None and self.health.fresh(now, min(2.0, self.settings.frame_max_age) - 0.25):
+            if self._latest_jpeg is not None:
+                return self._latest_jpeg, round((now - captured_at + 0.25) * 1000)
+        return None
+
+    def invalidate_device_status(self, *, offline: bool = False) -> None:
+        self._cached_status = None
+        self._status_revision += 1
+        self._generation += 1
+        if offline:
+            self._latest_jpeg = None
 
     def suspend_configuration(self) -> None:
         self._generation += 1
@@ -98,7 +121,9 @@ class AIRuntime:
             raise ValueError("Frame limit must be positive")
         self._stopping.clear()
         self.health = FrameHealth(running=True)
-        self._webcam_frame = None
+        self._latest_jpeg = None
+        self._cached_status = None
+        self._last_zone_violation = False
         self._frame_failed = False
         self._arm_session_id = None
         self.engine.reset_event_tracking()
@@ -121,6 +146,23 @@ class AIRuntime:
             return await self._device.get_status()
         except DeviceError:
             return None
+
+    async def _refresh_device_status(self) -> DeviceStatus | None:
+        revision = self._status_revision
+        requested_at = self._clock()
+        status = await self._device_status()
+        if revision != self._status_revision:
+            return None
+        self._cached_status = (requested_at, status) if status is not None else None
+        return status
+
+    async def _cycle_status(self) -> DeviceStatus | None:
+        if self._cached_status is not None and not self._last_zone_violation:
+            requested_at, status = self._cached_status
+            max_age = min(2.0, self.settings.heartbeat_interval, self.settings.frame_max_age)
+            if (not status.armed or permits_event(status)) and 0 <= self._clock() - requested_at < max_age:
+                return status
+        return await self._refresh_device_status()
 
     def _observe_session(self, session_id: UUID | None) -> None:
         if session_id != self._arm_session_id:
@@ -149,6 +191,7 @@ class AIRuntime:
         try:
             reply = await self._device.send_heartbeat()
         except DeviceError:
+            self.invalidate_device_status(offline=True)
             await self._issue("AI heartbeat failed")
             return
         if reply.ok:
@@ -175,7 +218,7 @@ class AIRuntime:
 
     async def _cycle(self) -> None:
         self._apply_configuration()
-        status = await self._device_status()
+        status = await self._cycle_status()
         session_id = (
             status.arm_session_id
             if status is not None and permits_event(status) and not self._configuration_suspended else None
@@ -185,6 +228,7 @@ class AIRuntime:
         self._observe_session(session_id)
         self._apply_configuration()
         generation = self._generation
+        status_revision = self._status_revision
         captured_at = self._clock()
         try:
             result = await self.engine.process_next(
@@ -193,16 +237,16 @@ class AIRuntime:
         except FrameError as exc:
             self._frame_failed = True
             self.health.last_frame_at = None
-            self._webcam_frame = None
-            self._generation += 1
+            self.invalidate_device_status(offline=True)
             await self._issue(f"AI frame failed at {exc.stage}")
             return
         if self._stopping.is_set():
             return
         self._frame_failed = False
+        self._last_zone_violation = result.zone_violated
         self.health.last_frame_at = captured_at
-        if self.settings.camera_source == "webcam":
-            self._webcam_frame = result.source_jpeg
+        if self.settings.camera_source in {"webcam", "esp32"}:
+            self._latest_jpeg = result.source_jpeg if status_revision == self._status_revision else None
         if not self.health.fresh(self._clock(), self.settings.frame_max_age):
             self._invalidate_arming()
             await self._issue("AI frame exceeded freshness limit")
@@ -210,20 +254,28 @@ class AIRuntime:
 
         if status is not None:
             await self._heartbeat()
-        if session_id is None:
+        if status_revision != self._status_revision:
+            self._invalidate_arming()
             return
-        current_status = await self._device_status()
+        if session_id is None or not result.zone_violated:
+            return
+        # Every in-zone frame that could advance the streak is checked against
+        # the current ARM session. The cached status only authorizes inference.
+        current_status = await self._refresh_device_status()
         current_session = (
             current_status.arm_session_id
             if current_status is not None and permits_event(current_status) else None
         )
         self._observe_session(current_session)
         if session_id != current_session or generation != self._generation:
+            self._cached_status = None
             return
         if result.event is not None and self.events is not None:
-            # At most one delivery is in flight. A second candidate applies
-            # backpressure and is rechecked for freshness before any side effect.
+            # Keep one delivery in flight and re-evaluate later frames normally.
+            # An occupied sender must not delay capture or heartbeat.
             if self._delivery is not None:
+                if not self._delivery.done():
+                    return
                 await self._delivery
             if (
                 generation == self._generation and not self._stopping.is_set()
@@ -248,7 +300,7 @@ class AIRuntime:
         finally:
             self.health.running = False
             self.health.last_frame_at = None
-            self._webcam_frame = None
+            self._latest_jpeg = None
             if self._delivery is not None:
                 await self._delivery
                 self._delivery = None

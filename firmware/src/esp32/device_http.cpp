@@ -1,14 +1,20 @@
 #include "adapters.h"
 
 #include <array>
+#include <atomic>
 #include <limits>
 #include <net/if.h>
 #include <string>
 
 #include <esp_netif.h>
+#include <esp_timer.h>
 
 namespace securecam::esp32 {
 namespace {
+
+std::atomic<unsigned> jpeg_sends{0};
+std::atomic<unsigned> jpeg_send_errors{0};
+std::atomic<unsigned> jpeg_send_us{0};
 
 const char* http_status(int status) {
     switch (status) {
@@ -35,11 +41,22 @@ esp_err_t send(httpd_req_t* request, ApiResponse response, bool close = false) {
     const auto* data = response.jpeg ? reinterpret_cast<const char*>(response.jpeg->data()) : response.json.data();
     // httpd_resp_send is synchronous. The response retains its framebuffer lease
     // until it returns, including when the socket fails.
+    const auto started = response.jpeg ? esp_timer_get_time() : 0;
     const auto result = httpd_resp_send(request, data, static_cast<ssize_t>(size));
+    if (response.jpeg) {
+        jpeg_send_us.fetch_add(static_cast<unsigned>(esp_timer_get_time() - started), std::memory_order_relaxed);
+        if (result != ESP_OK) jpeg_send_errors.fetch_add(1, std::memory_order_relaxed);
+        jpeg_sends.fetch_add(1, std::memory_order_relaxed);
+    }
     return close ? ESP_FAIL : result;
 }
 
 }  // namespace
+
+SnapshotHttpMetrics snapshot_http_metrics() noexcept {
+    return {jpeg_sends.load(std::memory_order_relaxed), jpeg_send_errors.load(std::memory_order_relaxed),
+            jpeg_send_us.load(std::memory_order_relaxed)};
+}
 
 template<DeviceEndpoint endpoint>
 esp_err_t HttpServer::serve(httpd_req_t* request) {

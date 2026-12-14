@@ -1,7 +1,8 @@
-import { feedback, jpeg, json, timeLabel } from "./common.js";
+import { feedback, json, request, timeLabel } from "./common.js";
 
 const id = (name) => document.getElementById(name);
 const buttons = [...document.querySelectorAll("[data-action]")];
+const photoButtons = [id("take-photo"), id("take-photo-direct")];
 const aiLabels = { off: "Kapalı", starting: "Başlatılıyor", healthy: "Sağlıklı", error: "Hatalı", stale: "Güncelliğini yitirmiş" };
 const telegramLabels = { unconfigured: "Yapılandırılmamış", configured: "Yapılandırıldı", test: "Test göndericisi", real: "Gerçek Telegram açık" };
 let timer, pending, controlBusy = false, online = false, objectUrl;
@@ -67,13 +68,19 @@ for (const button of buttons) {
   });
 }
 
-id("take-photo").addEventListener("click", async () => {
-  const button = id("take-photo");
-  button.disabled = true;
+async function takePhoto(direct) {
+  for (const button of photoButtons) button.disabled = true;
   feedback(id("snapshot-note"), "Fotoğraf alınıyor…");
   let nextUrl;
   try {
-    nextUrl = URL.createObjectURL(await jpeg("/api/device/snapshot"));
+    const response = await request(direct ? "/api/device/snapshot?fresh=true" : "/api/device/snapshot");
+    if (!response.headers.get("Content-Type")?.startsWith("image/jpeg")) {
+      throw new Error("Geçerli bir JPEG alınamadı.");
+    }
+    const fromAi = response.headers.get("X-Snapshot-Source") === "ai";
+    const maxAge = Number(response.headers.get("X-Snapshot-Max-Age-Ms"));
+    const receivedAt = new Date();
+    nextUrl = URL.createObjectURL(await response.blob());
     const decoded = new Image();
     decoded.src = nextUrl;
     await decoded.decode();
@@ -83,15 +90,20 @@ id("take-photo").addEventListener("click", async () => {
     id("snapshot").src = objectUrl;
     id("snapshot").hidden = false;
     id("snapshot-empty").hidden = true;
-    id("snapshot-time").textContent = timeLabel.format(new Date());
-    feedback(id("snapshot-note"), "");
+    id("snapshot-time").textContent = `Alındığı saat ${timeLabel.format(receivedAt)}`;
+    feedback(id("snapshot-note"), fromAi
+      ? `AI karesi. Sunucu yanıt verdiğinde en fazla ${(maxAge / 1000).toFixed(1)} saniye önce çekilmişti.`
+      : "Tek kare. Canlı yayın değil.");
   } catch (error) {
     if (nextUrl) URL.revokeObjectURL(nextUrl);
     feedback(id("snapshot-note"), error.message + (objectUrl ? " Önceki fotoğraf gösteriliyor." : ""), "error");
   } finally {
-    button.disabled = false;
+    for (const button of photoButtons) button.disabled = false;
   }
-});
+}
+
+photoButtons[0].addEventListener("click", () => takePhoto(false));
+photoButtons[1].addEventListener("click", () => takePhoto(true));
 
 document.addEventListener("visibilitychange", async () => {
   clearTimeout(timer);

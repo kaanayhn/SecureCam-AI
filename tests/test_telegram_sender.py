@@ -9,18 +9,19 @@ from app.database.models import NotificationStatus
 from app.telegram.sender import TelegramSender
 
 pytestmark = pytest.mark.anyio
+PRIVATE = TelegramSettings("123:fake-token", "44", "44")
 
 
 async def test_telegram_builds_multipart_validates_ok_and_does_not_log_credentials(new_violation, test_jpeg, caplog):
-    credentials = TelegramSettings(token="fake-token", chat_id="fake-chat")
+    credentials = PRIVATE
     event = new_violation()
 
     async def receive(request):
         assert request.method == "POST"
-        assert str(request.url) == "https://api.telegram.org/botfake-token/sendPhoto"
+        assert str(request.url) == "https://api.telegram.org/bot123:fake-token/sendPhoto"
         assert request.headers["Content-Type"].startswith("multipart/form-data")
         body = await request.aread()
-        assert b'name="chat_id"' in body and b"fake-chat" in body
+        assert b'name="chat_id"\r\n\r\n44' in body
         assert f'{event.event_id}.jpg'.encode() in body and test_jpeg in body
         assert b"AI_ACTIVE" in body and b"UTC" in body
         return httpx.Response(200, json={"ok": True, "result": {"message_id": 12}})
@@ -44,7 +45,7 @@ async def test_telegram_builds_multipart_validates_ok_and_does_not_log_credentia
 ])
 async def test_telegram_response_classification(new_violation, test_jpeg, reply, expected):
     sender = TelegramSender(
-        TelegramSettings("fake-token", "fake-chat"), transport=httpx.MockTransport(lambda _: reply)
+        PRIVATE, transport=httpx.MockTransport(lambda _: reply)
     )
     try:
         assert await sender.send_photo(new_violation(), test_jpeg) == expected
@@ -56,15 +57,18 @@ async def test_telegram_timeout_is_unknown_without_credentials_in_logs(new_viola
     def timeout(request):
         raise httpx.ReadTimeout(f"Timeout at {request.url}", request=request)
 
-    sender = TelegramSender(TelegramSettings("fake-token", "fake-chat"), transport=httpx.MockTransport(timeout))
+    sender = TelegramSender(PRIVATE, transport=httpx.MockTransport(timeout))
     try:
         assert await sender.send_photo(new_violation(), test_jpeg) == NotificationStatus.UNKNOWN
-        assert "fake-token" not in caplog.text and "fake-chat" not in caplog.text
+        assert PRIVATE.token not in caplog.text
     finally:
         await sender.aclose()
 
 
-@pytest.mark.parametrize("credentials", [TelegramSettings(), TelegramSettings("fake-token"), TelegramSettings(chat_id="fake-chat")])
+@pytest.mark.parametrize("credentials", [
+    TelegramSettings(), TelegramSettings("123:fake-token"), TelegramSettings(chat_id="44"),
+    TelegramSettings("123:fake-token", "44", "45"), TelegramSettings("123:fake-token", "-44", "-44"),
+])
 async def test_missing_telegram_settings_prevent_requests(new_violation, test_jpeg, credentials):
     request = Mock()
     sender = TelegramSender(credentials, transport=httpx.MockTransport(request))
@@ -81,7 +85,7 @@ async def test_telegram_supports_send_message_without_polling():
         assert b"text=test" in await request.aread()
         return httpx.Response(200, json={"ok": True, "result": {"message_id": 13}})
 
-    sender = TelegramSender(TelegramSettings("fake-token", "fake-chat"), transport=httpx.MockTransport(receive))
+    sender = TelegramSender(PRIVATE, transport=httpx.MockTransport(receive))
     try:
         assert await sender.send_message("test") == NotificationStatus.SENT
     finally:

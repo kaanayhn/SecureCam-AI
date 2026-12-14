@@ -1,6 +1,6 @@
 #pragma once
 
-// Example values. Future hardware adapters will read the Git-ignored secrets.h.
+// Example values. The production candidate reads the Git-ignored secrets.h.
 namespace securecam::secrets {
 inline constexpr char WIFI_SSID[] = "";
 inline constexpr char WIFI_PASSWORD[] = "";

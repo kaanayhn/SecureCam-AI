@@ -45,6 +45,9 @@ async def status(request: Request):
     try:
         response = await request.app.state.panel.device.get_status()
     except DeviceError as exc:
+        runtime = request.app.state.ai_runtime
+        if runtime is not None:
+            runtime.invalidate_device_status(offline=True)
         error = device_failure(exc)
         raise HTTPException(error.status_code, {
             "message": error.detail, "online": False, "device": None, **signals(request),
@@ -56,24 +59,39 @@ async def status(request: Request):
 
 
 @router.get("/snapshot")
-async def snapshot(request: Request):
+async def snapshot(request: Request, fresh: bool = False):
+    runtime = request.app.state.ai_runtime
     if request.app.state.webcam_demo:
-        runtime = request.app.state.ai_runtime
         image = runtime.webcam_snapshot() if runtime is not None else None
         if image is None:
             if request.app.state.webcam_open_failed:
                 raise HTTPException(503, "Webcam açılamadı. Windows kamera izinlerini ve kamerayı kullanan uygulamaları kontrol edin.")
             raise HTTPException(503, "Güncel webcam görüntüsü yok. AI ve kamera durumunu kontrol edin.")
         return Response(image, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+    if not fresh and runtime is not None and runtime.sharing_device_frame:
+        cached = runtime.device_snapshot()
+        if cached is None:
+            raise HTTPException(503, "AI motorunda güncel görüntü yok. Yenileyin veya doğrudan çekim isteyin.")
+        image, age_ms = cached
+        return Response(image, media_type="image/jpeg", headers={
+            "Cache-Control": "no-store", "X-Snapshot-Source": "ai", "X-Snapshot-Max-Age-Ms": str(age_ms),
+        })
+    state = request.app.state
+    if getattr(state, "snapshot_in_flight", False):
+        raise HTTPException(503, "Kamerada bir çekim zaten sürüyor.")
+    state.snapshot_in_flight = True
     try:
-        image = await request.app.state.panel.device.get_snapshot()
+        image = await state.panel.device.get_snapshot()
     except (DeviceError, InvalidJPEG) as exc:
         raise device_failure(exc) from exc
-    return Response(image, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+    finally:
+        state.snapshot_in_flight = False
+    return Response(image, media_type="image/jpeg", headers={"Cache-Control": "no-store", "X-Snapshot-Source": "device"})
 
 
 @router.post("/control", dependencies=[Depends(require_csrf)])
 async def control(request: Request, command: Control):
+    runtime = request.app.state.ai_runtime
     try:
         outcome = await request.app.state.panel.device.send_control(command.action)
         if (
@@ -84,4 +102,7 @@ async def control(request: Request, command: Control):
             raise DeviceProtocolError("Unexpected control state")
     except DeviceError as exc:
         raise device_failure(exc, control=True) from exc
+    finally:
+        if runtime is not None and command.action in {"ARM", "DISARM"}:
+            runtime.invalidate_device_status()
     return outcome

@@ -255,6 +255,10 @@ void jpeg_lease_survives_move_and_blocks_second_snapshot_until_release() {
         CHECK(reply.jpeg->data() == nullptr && reply.jpeg->size() == 0);
         CHECK(f.api.snapshot(test_key).status_code == 503);
         CHECK(f.camera.captures == 1 && f.camera.releases == 0);
+        lease.reset();
+        CHECK(lease.data() == nullptr && lease.size() == 0 && f.camera.releases == 1);
+        lease.reset();
+        CHECK(f.camera.releases == 1);
     }
     CHECK(f.camera.releases == 1);
     CHECK(f.api.snapshot(test_key).status_code == 200);

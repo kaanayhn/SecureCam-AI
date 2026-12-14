@@ -72,6 +72,39 @@ async def test_healthy_empty_detection_sends_heartbeat(backend, backend_device, 
     assert backend_device.heartbeats == 1 and runtime.health.last_heartbeat_ok is True
 
 
+async def test_quiet_cycles_reuse_status_until_its_deadline_or_invalidation(backend, backend_device, clock, monkeypatch):
+    settings, _, _ = backend
+    backend_device.armed = False
+    status = AsyncMock(wraps=backend_device.get_status)
+    monkeypatch.setattr(backend_device, "get_status", status)
+    runtime = runtime_for(backend_device, ConstantDetector(), settings, clock)
+    runtime.health.running = True
+    await runtime._cycle()
+    clock.advance(0.5)
+    await runtime._cycle()
+    assert status.await_count == 1
+    clock.advance(1.51)
+    await runtime._cycle()
+    assert status.await_count == 2
+    runtime.invalidate_device_status()
+    await runtime._cycle()
+    assert status.await_count == 3
+
+
+async def test_shared_device_frame_expires_and_is_dropped_on_disconnect(backend, backend_device, clock, test_jpeg):
+    settings, _, _ = backend
+    runtime = runtime_for(backend_device, ConstantDetector(), settings, clock)
+    runtime.health.running = True
+    await runtime._cycle()
+    assert runtime.sharing_device_frame and runtime.device_snapshot() == (test_jpeg, 250)
+    clock.advance(1.751)
+    assert runtime.device_snapshot() is None
+    await runtime._cycle()
+    assert runtime.device_snapshot() is not None
+    runtime.invalidate_device_status(offline=True)
+    assert runtime.device_snapshot() is None
+
+
 async def test_invalid_status_contract_does_not_take_over_device(backend, backend_device, clock, monkeypatch):
     settings, _, _ = backend
     monkeypatch.setattr(backend_device, "get_status", AsyncMock(side_effect=DeviceProtocolError("no arm_session_id")))

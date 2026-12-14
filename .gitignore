@@ -7,7 +7,15 @@ __pycache__/
 .env.*
 !/.env.example
 .pio/
-/firmware/include/secrets.h
+secrets.h
+.cache/
+build/
+dist/
+cmake-build-*/
+*.bin
+*.elf
+*.hex
+*.map
 /storage/*
 !/storage/snapshots/
 /storage/snapshots/*

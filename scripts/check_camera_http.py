@@ -45,14 +45,18 @@ def get_status(connection, key):
     return status
 
 
-def capture(connection, key, previous):
-    headers, jpeg, request_ms, receive_ms = get(connection, "/snapshot", key, MAX_JPEG)
+def validate_snapshot(headers, jpeg):
     if headers.get_content_type() != "image/jpeg":
         raise ValueError("Snapshot response is not image/jpeg")
     if not jpeg.startswith(b"\xff\xd8") or not jpeg.endswith(b"\xff\xd9"):
         raise ValueError("JPEG start or end marker missing")
     if headers["X-JPEG-CRC32"] != f"{zlib.crc32(jpeg):08X}":
         raise ValueError("JPEG CRC32 mismatch")
+
+
+def capture(connection, key, previous):
+    headers, jpeg, request_ms, receive_ms = get(connection, "/snapshot", key, MAX_JPEG)
+    validate_snapshot(headers, jpeg)
     with Image.open(io.BytesIO(jpeg)) as image:
         if image.format != "JPEG" or image.size != (640, 480):
             raise ValueError(f"Expected 640x480 JPEG, got {image.format} {image.size}")

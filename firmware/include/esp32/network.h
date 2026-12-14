@@ -15,6 +15,25 @@ struct NetworkConfig {
     bool enable_telegram = false;
 };
 
+struct SnapshotHttpMetrics {
+    unsigned sends;
+    unsigned send_errors;
+    unsigned send_us;
+};
+
+SnapshotHttpMetrics snapshot_http_metrics() noexcept;
+
+struct TelegramMetrics {
+    bool running;
+    unsigned polls;
+    unsigned poll_errors;
+    unsigned sent;
+    unsigned send_errors;
+    unsigned rejected;
+};
+
+TelegramMetrics telegram_metrics() noexcept;
+
 // The real driver owner calls this once, before its local control loop. The
 // bindings and configuration strings must remain valid for the firmware lifetime.
 bool start_network(DeviceIo& device, CameraSnapshots& camera, NetworkConfig config);

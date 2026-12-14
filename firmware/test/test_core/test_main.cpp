@@ -403,8 +403,10 @@ int main(int argc, char* argv[]) {
     const auto integration = run_integration_cases();
     const auto telegram = run_telegram_cases();
     const auto network = run_network_cases();
-    const auto failures = core.failed + integration.failed + telegram.failed + network.failed;
-    std::cout << core.passed + integration.passed + telegram.passed + network.passed << " passed, " << failures
+    const auto camera = run_camera_adapter_cases();
+    const auto buzzer = run_buzzer_adapter_cases();
+    const auto failures = core.failed + integration.failed + telegram.failed + network.failed + camera.failed + buzzer.failed;
+    std::cout << core.passed + integration.passed + telegram.passed + network.passed + camera.passed + buzzer.passed << " passed, " << failures
               << " failed. EventHistory: " << sizeof(EventHistory) << " bytes.\n";
     return failures == 0 ? 0 : 1;
 }

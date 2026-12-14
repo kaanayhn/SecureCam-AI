@@ -13,6 +13,8 @@ struct CameraFrame {
     void* handle;
 };
 
+bool has_jpeg_envelope(const CameraFrame& frame) noexcept;
+
 class CameraSource {
 public:
     virtual ~CameraSource() = default;
@@ -31,6 +33,7 @@ public:
 
     const std::uint8_t* data() const { return frame_.data; }
     std::size_t size() const { return frame_.size; }
+    void reset() noexcept;
 
 private:
     friend class CameraSnapshots;

@@ -55,7 +55,7 @@ public:
     bool configured() const { return telegram_bot_id(token_).has_value(); }
     TelegramPollReply get_updates(std::int64_t offset) noexcept override;
     bool send_message(std::int64_t chat_id, std::string_view text) noexcept override;
-    bool send_photo(std::int64_t chat_id, const JpegLease& jpeg, std::string_view caption) noexcept override;
+    bool send_photo(std::int64_t chat_id, JpegLease jpeg, std::string_view caption) noexcept override;
 
 private:
     int request(const char* method, const char* content_type, std::string_view first,

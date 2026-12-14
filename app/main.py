@@ -45,7 +45,7 @@ def create_app(
         application.state.webcam_open_failed = False
         telegram = TelegramSettings.from_env()
         application.state.telegram_state = "test" if sender or demo else (
-            "configured" if telegram.token and telegram.chat_id else "unconfigured"
+            "configured" if telegram.valid_bot_token and telegram.private_destination else "unconfigured"
         )
         if webcam_telegram is not None:
             application.state.telegram_state = "real"

@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <memory>
 #include <type_traits>
 
 #include <esp_crt_bundle.h>
+#include <esp_heap_caps.h>
 #include <esp_http_client.h>
 #include <esp_log.h>
 #include <esp_random.h>
@@ -15,7 +17,7 @@
 namespace securecam::esp32 {
 namespace {
 
-constexpr std::size_t max_photo_bytes = 4 * 1024 * 1024;
+constexpr std::size_t max_photo_bytes = 512 * 1024;
 
 bool write_bytes(esp_http_client_handle_t client, std::string_view bytes, std::uint64_t deadline) {
     while (!bytes.empty()) {
@@ -110,9 +112,15 @@ bool HttpsTelegram::send_message(std::int64_t chat_id, std::string_view text) no
     return telegram_delivery_confirmed(status, response_);
 }
 
-bool HttpsTelegram::send_photo(std::int64_t chat_id, const JpegLease& jpeg, std::string_view caption) noexcept {
-    if (chat_id <= 0 || !jpeg.data() || jpeg.size() > max_photo_bytes || caption.size() > 1024 ||
+bool HttpsTelegram::send_photo(std::int64_t chat_id, JpegLease jpeg, std::string_view caption) noexcept {
+    const auto size = jpeg.size();
+    if (chat_id <= 0 || !jpeg.data() || !size || size > max_photo_bytes || caption.size() > 1024 ||
         !configured() || !trusted_utc()) return false;
+    const std::unique_ptr<char, decltype(&heap_caps_free)> photo(
+        static_cast<char*>(heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)), heap_caps_free);
+    if (!photo) return false;
+    std::memcpy(photo.get(), jpeg.data(), size);
+    jpeg.reset();
     const auto marker = boundary();
     const auto type = "multipart/form-data; boundary=" + marker;
     const auto prefix = "--" + marker + "\r\nContent-Disposition: form-data; name=\"chat_id\"\r\n\r\n" +
@@ -120,8 +128,7 @@ bool HttpsTelegram::send_photo(std::int64_t chat_id, const JpegLease& jpeg, std:
         std::string(caption) + "\r\n--" + marker +
         "\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"capture.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n";
     const auto suffix = "\r\n--" + marker + "--\r\n";
-    const auto status = request("sendPhoto", type.c_str(), prefix,
-        {reinterpret_cast<const char*>(jpeg.data()), jpeg.size()}, suffix);
+    const auto status = request("sendPhoto", type.c_str(), prefix, {photo.get(), size}, suffix);
     return telegram_delivery_confirmed(status, response_);
 }
 

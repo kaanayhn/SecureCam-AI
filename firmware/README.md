@@ -53,7 +53,7 @@ $env:PLATFORMIO_CORE_DIR = Join-Path (Get-Location) 'firmware\.pio\core'
 
 `WifiReconnect`, ilk bağlantı denemesini bağlantı yokken hemen ister ve denemeler arasında en az 5.000 ms bırakır. `Connecting` ve `Connected` durumlarında yeni deneme başlatmaz. Wi-Fi adaptörü, süresi dolan girişimi `Disconnected` olarak bildirir ve denemeyi yerel döngüyü bekletmeden yürütür. Ağ durumunun değişmesi cihazın ARM veya buzzer durumunu doğrudan değiştirmez.
 
-Gelecekteki adaptörler `WIFI_SSID`, `WIFI_PASSWORD` ve `DEVICE_API_KEY` değerlerini Git dışında tutulan `firmware/include/secrets.h` dosyasından alır. Boş örnek alanlar `include/secrets.example.h` dosyasındadır. Gerçek kimlik bilgileri loglara veya kaynak denetimine eklenmez.
+Üretim adayı `WIFI_SSID`, `WIFI_PASSWORD` ve `DEVICE_API_KEY` değerlerini Git dışında tutulan `firmware/include/secrets.h` dosyasından alır. Boş örnek alanlar `include/secrets.example.h` dosyasındadır. Gerçek kimlik bilgileri loglara veya kaynak denetimine eklenmez.
 
 ## Telegram komutları
 
@@ -101,3 +101,15 @@ Arduino 4.0.0 ve ESP-IDF 6.1.1 ile doğrulanan genel hedefte PlatformIO 47.984 b
 - **Cihaz HTTP API’si.** `esp_http_server` istasyon arayüzüne bağlanır. Mevcut beş uç nokta ve anahtar kontrolü kullanılır. Anahtar gövde okunmadan doğrulanır. `POST /control` en fazla 4.096 bayt kabul eder. Boş, bozuk, bilinmeyen alanlı ve yanlış türde JSON `422`, büyük gövde `413` döndürür. Gönderim tamamlanana veya soket hatasına kadar JPEG lease'i tutulur. Snapshot `image/jpeg`, `no-store` ve kamera arızasında `503` eşlemesini korur. Bu API'yi güvenilir yerel ağla sınırlayın. [ESP-IDF HTTP sunucusunda arayüze bağlama](https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/api-reference/protocols/esp_http_server.html#interface-binding)
 - **Telegram HTTPS ve saat.** Transport yalnız `api.telegram.org:443` ile ve SDK'nın X.509 sertifika paketi etkin olduğunda çalışır. Yönlendirme kapalı, bağlantı 3 sn, sonraki I/O 2,5 sn ve işlem denetimi 12 sn. Yanıt 32 KiB ile sınırlıdır. JPEG en fazla 4 MiB olarak parça parça ağ yazımına verilir. HTTP veya API hatası yeniden gönderim başlatmaz. SNTP bildirimi alınana, saat makul ve monotonic süreyle tutarlı olana kadar TLS ve komut işlemleri kapalıdır. Yerel güvenlik döngüsü bu bekleyişten bağımsızdır. [ESP-IDF HTTPS doğrulaması](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/protocols/esp_http_client.html) · [ESP32-S3 sistem saati](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/system/system_time.html)
 - **NVS ve ARM oturumu.** NVS sürümlü tek blob içinde bot kimliği, sonraki offset ve son işlem zamanını tutar. Okuma hatası Telegram işleyicisini açmaz. Değişiklik olduğunda 30 saniyelik yazma aralığı uygulanır. Yazma hatası oluştuğunda yeni offset bellekte kalır ve sonraki uygun aralıkta yeniden kaydedilebilir. Ani kapanışta eski offset geri okunabilir ve onaylanmamış update yeniden teslim edilebilir. İlk güvenilir saniye ve 60 saniye sınırları yeniden uygulanır. UUID üreticisi etkin Wi‑Fi istasyonundan sonra `esp_fill_random` kullanır ve UUID v4 sürüm/varyant bitlerini denetler. Fiziksel entropy ve NVS kalıcılığı kartta doğrulanacak. [ESP32-S3 rastgelelik kaynağı](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/system/random.html)
+
+### SC-007.2 üretim adayı
+
+```powershell
+& "$env:USERPROFILE\.platformio\penv\Scripts\platformio.exe" run -d firmware -e s3_production
+```
+
+`s3_production` ortamı 16 MiB Flash, 8 MiB Octal PSRAM için `qio_opi`, her uygulama bankasına 6,25 MiB ayıran `default_16MB.csv` ve 115200 baud USB-Serial/JTAG kullanır. Aday, geçerli yerel ağ yapılandırması yoksa ağ ve kamera başlatmaz. Wi-Fi STA adresi DHCP ile alınır ve USB seri çıktısında bildirilir.
+
+OV3660 sürücüsü işlevsel olarak doğrulanan kamera pinlerini, 20 MHz XCLK, VGA JPEG, kalite 12 ve tek PSRAM tamponunu kullanır. Varsayılan yön `Native`. Yalnız yönü ters olan montajda, adayın diğer derleme bayraklarına `-DSECURECAM_CAMERA_ROTATE_180=1` eklenerek sensörde yatay ayna ve dikey çevirme birlikte terslenir. Ana Python/YOLO ayarları korunur.
+
+HTTP ve kamera sahipliği mevcut `DeviceApi`, `CameraSnapshots` ve `JpegLease` üzerinden çalışır. 250 ms'den eski kamera tamponu iade edilir. Hızlı dönmüş eski tampon için en fazla bir yeniden çekim yapılır. Kamera sürücüsünün bir çekim beklemesi en fazla 4 saniyedir. Üç ardışık başarısız istekten sonra kamera durur, `camera_ok=false` ve `/snapshot` için 503 döner. Ağ ve durum yönetimi çalışmaya devam eder. PIR ve buzzer için aday bayrakları `0`. `alarm_active` mantıksal durumdur. Telegram taşıyıcısı bu adayda devre dışıdır. [Espressif kamera sürücüsü](https://github.com/espressif/esp32-camera/blob/master/driver/esp_camera.c) · [Fiziksel test planı](../docs/HARDWARE_TEST_PLAN.md)

@@ -29,6 +29,7 @@ class FrameResult:
     inference_seconds: float
     processing_seconds: float
     source_jpeg: bytes
+    decode_seconds: float = 0.0
 
 
 class AIEngine:
@@ -40,12 +41,14 @@ class AIEngine:
         settings: AISettings,
         *,
         policy: ViolationPolicy | None = None,
+        rotate_180: bool = False,
     ) -> None:
         self._source = source
         self._detector = detector
         self._zone = zone
         self._confidence = settings.confidence
         self._policy = policy if policy is not None else ViolationPolicy(settings)
+        self._rotate_180 = rotate_180
         self._busy = False
 
     @property
@@ -99,7 +102,11 @@ class AIEngine:
     ) -> FrameResult:
         stage = "decode"
         try:
+            decode_started = perf_counter()
             frame = decode_jpeg(jpeg)
+            decode_seconds = perf_counter() - decode_started
+            if self._rotate_180:
+                frame = frame[::-1, ::-1].copy()
             height, width = frame.shape[:2]
 
             stage = "inference"
@@ -128,6 +135,7 @@ class AIEngine:
                 inference_seconds=inference_seconds,
                 processing_seconds=perf_counter() - started,
                 source_jpeg=jpeg,
+                decode_seconds=decode_seconds,
             )
         except Exception as exc:
             self._policy.reset()

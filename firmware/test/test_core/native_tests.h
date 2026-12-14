@@ -38,5 +38,7 @@ inline TestTotals run_cases(std::initializer_list<NativeTestCase> cases) {
 TestTotals run_integration_cases();
 TestTotals run_telegram_cases();
 TestTotals run_network_cases();
+TestTotals run_camera_adapter_cases();
+TestTotals run_buzzer_adapter_cases();
 int emit_device_contract();
 std::string_view native_test_jpeg();
